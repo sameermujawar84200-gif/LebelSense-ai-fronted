@@ -1,0 +1,146 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import "./styles/tokens.css";
+
+@theme inline {
+  --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-sans: "Inter", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+
+  --color-safe: hsl(var(--safe));
+  --color-safe-soft: hsl(var(--safe-soft));
+  --color-safe-foreground: hsl(var(--safe-foreground));
+  --color-caution: hsl(var(--caution));
+  --color-caution-soft: hsl(var(--caution-soft));
+  --color-caution-foreground: hsl(var(--caution-foreground));
+  --color-harmful: hsl(var(--harmful));
+  --color-harmful-soft: hsl(var(--harmful-soft));
+  --color-harmful-foreground: hsl(var(--harmful-foreground));
+  --color-unverified: hsl(var(--unverified));
+  --color-unverified-soft: hsl(var(--unverified-soft));
+  --color-unverified-foreground: hsl(var(--unverified-foreground));
+
+  --color-emerald-brand: #10b981;
+  --color-emerald-deep: #064e3b;
+  --color-canvas-light: hsl(150 20% 98%);
+  --color-canvas-dark: hsl(160 25% 6%);
+  --color-surface-dark: hsl(160 22% 9%);
+
+  --radius-card: 24px;
+  --radius-control: 12px;
+  --radius-chip: 9999px;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    scroll-behavior: smooth;
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+  }
+
+  body {
+    line-height: 1.6;
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    letter-spacing: -0.025em;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.health-mesh-bg {
+  background-color: hsl(var(--background));
+  background-image:
+    radial-gradient(hsl(160 40% 20% / 0.065) 1px, transparent 1px),
+    radial-gradient(60% 55% at 12% 8%, hsl(160 84% 45% / 0.14) 0%, transparent 70%),
+    radial-gradient(50% 50% at 88% 12%, hsl(173 80% 44% / 0.12) 0%, transparent 68%),
+    radial-gradient(45% 40% at 50% 96%, hsl(160 84% 40% / 0.06) 0%, transparent 75%);
+  background-size: 24px 24px, 100% 100%, 100% 100%, 100% 100%;
+}
+
+.dark .health-mesh-bg {
+  background-color: hsl(var(--background));
+  background-image:
+    radial-gradient(hsl(158 60% 70% / 0.07) 1px, transparent 1px),
+    radial-gradient(60% 54% at 12% 8%, hsl(160 84% 42% / 0.18) 0%, transparent 72%),
+    radial-gradient(48% 48% at 90% 10%, hsl(173 80% 42% / 0.13) 0%, transparent 70%),
+    radial-gradient(45% 40% at 50% 95%, hsl(160 84% 38% / 0.07) 0%, transparent 75%);
+  background-size: 24px 24px, 100% 100%, 100% 100%, 100% 100%;
+}
+
+.card-elevated {
+  box-shadow: var(--shadow-soft);
+}
+
+@keyframes laserSweep {
+  0% {
+    transform: translateY(0%);
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(100%);
+    opacity: 0.45;
+  }
+}
+
+.animate-laser-sweep {
+  animation: laserSweep 1.75s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+}
+
+@keyframes typingBounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.typing-dot {
+  animation: typingBounce 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

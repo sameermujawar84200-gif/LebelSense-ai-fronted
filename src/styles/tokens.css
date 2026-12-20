@@ -1,0 +1,347 @@
+/* ==========================================================================
+ * LabelSense Design Tokens (HSL CSS Variables)
+ * Light + Dark themes, radii, shadows, and surface helpers
+ * ========================================================================== */
+
+:root {
+  --background: 150 20% 98%;
+  --foreground: 160 30% 10%;
+
+  --card: 0 0% 100%;
+  --card-foreground: 160 30% 10%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 160 30% 10%;
+
+  --primary: 160 84% 39%;
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 150 16% 94%;
+  --secondary-foreground: 160 30% 12%;
+
+  --accent: 173 80% 40%;
+  --accent-foreground: 0 0% 100%;
+
+  --muted: 150 15% 94%;
+  --muted-foreground: 160 12% 40%;
+
+  --border: 160 30% 10% / 0.08;
+  --input: 160 30% 10% / 0.1;
+  --ring: 160 84% 39%;
+
+  /* Semantic food safety colors */
+  --safe: 158 76% 36%;
+  --safe-soft: 152 62% 94%;
+  --safe-foreground: 160 76% 20%;
+
+  --caution: 36 92% 48%;
+  --caution-soft: 42 96% 93%;
+  --caution-foreground: 32 88% 24%;
+
+  --harmful: 0 78% 54%;
+  --harmful-soft: 0 86% 94%;
+  --harmful-foreground: 0 74% 32%;
+
+  --unverified: 215 16% 48%;
+  --unverified-soft: 212 20% 93%;
+  --unverified-foreground: 215 22% 28%;
+
+  --destructive: 0 78% 54%;
+  --destructive-foreground: 0 0% 100%;
+
+  /* Radius scale */
+  --radius-card: 24px;
+  --radius-control: 12px;
+  --radius-chip: 9999px;
+
+  /* Very soft layered shadows */
+  --shadow-soft:
+    0 1px 2px hsl(160 30% 10% / 0.03),
+    0 6px 20px -6px hsl(160 30% 10% / 0.05),
+    0 18px 40px -18px hsl(160 40% 20% / 0.06);
+  --shadow-soft-hover:
+    0 2px 6px hsl(160 30% 10% / 0.04),
+    0 14px 30px -10px hsl(160 64% 30% / 0.1),
+    0 24px 48px -20px hsl(173 68% 30% / 0.09);
+  --shadow-nav:
+    0 1px 2px hsl(160 30% 10% / 0.03),
+    0 10px 32px -12px hsl(160 35% 12% / 0.1);
+  --shadow-glow-primary: 0 12px 32px -8px hsl(160 84% 39% / 0.42);
+}
+
+.dark {
+  --background: 160 25% 6%;
+  --foreground: 150 20% 96%;
+
+  --card: 160 22% 9%;
+  --card-foreground: 150 20% 96%;
+
+  --popover: 160 22% 10%;
+  --popover-foreground: 150 20% 96%;
+
+  --primary: 160 80% 44%;
+  --primary-foreground: 160 35% 6%;
+
+  --secondary: 160 20% 13%;
+  --secondary-foreground: 150 20% 92%;
+
+  --accent: 173 76% 44%;
+  --accent-foreground: 160 35% 6%;
+
+  --muted: 160 18% 12%;
+  --muted-foreground: 155 12% 66%;
+
+  --border: 150 25% 95% / 0.08;
+  --input: 150 25% 95% / 0.11;
+  --ring: 160 80% 44%;
+
+  --safe: 158 70% 48%;
+  --safe-soft: 160 46% 14%;
+  --safe-foreground: 155 72% 82%;
+
+  --caution: 38 92% 56%;
+  --caution-soft: 36 52% 15%;
+  --caution-foreground: 40 94% 82%;
+
+  --harmful: 0 80% 62%;
+  --harmful-soft: 0 46% 15%;
+  --harmful-foreground: 0 88% 84%;
+
+  --unverified: 215 16% 64%;
+  --unverified-soft: 215 20% 16%;
+  --unverified-foreground: 215 20% 80%;
+
+  --destructive: 0 74% 58%;
+  --destructive-foreground: 0 0% 100%;
+
+  --shadow-soft:
+    inset 0 1px 0 hsl(0 0% 100% / 0.04),
+    0 2px 6px hsl(0 0% 0% / 0.35),
+    0 16px 36px -14px hsl(0 0% 0% / 0.55);
+  --shadow-soft-hover:
+    inset 0 1px 0 hsl(0 0% 100% / 0.06),
+    0 6px 16px hsl(0 0% 0% / 0.42),
+    0 24px 48px -18px hsl(160 80% 35% / 0.22);
+  --shadow-nav:
+    inset 0 1px 0 hsl(0 0% 100% / 0.06),
+    0 12px 36px -10px hsl(0 0% 0% / 0.65);
+  --shadow-glow-primary: 0 12px 34px -8px hsl(160 84% 44% / 0.45);
+}
+
+/* Faint dotted-grid surface backdrop */
+.app-dot-overlay {
+  background-image: radial-gradient(hsl(160 30% 14% / 0.085) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.dark .app-dot-overlay {
+  background-image: radial-gradient(hsl(155 60% 72% / 0.065) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.app-canvas-bg {
+  background-color: hsl(var(--background));
+}
+
+.dark .app-canvas-bg {
+  background-color: hsl(var(--background));
+}
+
+/* Hero faint dotted-grid background */
+.dotted-grid-bg {
+  background-image: radial-gradient(hsl(160 32% 16% / 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.dark .dotted-grid-bg {
+  background-image: radial-gradient(hsl(155 60% 72% / 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Soft emerald-to-teal gradient text */
+.gradient-text-brand {
+  background-image: linear-gradient(
+    115deg,
+    hsl(160 84% 34%) 0%,
+    hsl(166 82% 38%) 50%,
+    hsl(173 80% 38%) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dark .gradient-text-brand {
+  background-image: linear-gradient(
+    115deg,
+    hsl(158 78% 58%) 0%,
+    hsl(166 80% 54%) 52%,
+    hsl(175 78% 54%) 100%
+  );
+}
+
+/* Gradient button & banner surfaces */
+.bg-gradient-brand {
+  background-image: linear-gradient(120deg, hsl(160 84% 39%) 0%, hsl(173 80% 40%) 100%);
+}
+
+.bg-gradient-brand:hover {
+  background-image: linear-gradient(120deg, hsl(160 84% 34%) 0%, hsl(173 80% 35%) 100%);
+}
+
+.glass-pill-nav {
+  background-color: hsl(0 0% 100% / 0.82);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shadow-nav);
+}
+
+.dark .glass-pill-nav {
+  background-color: hsl(160 22% 9% / 0.8);
+}
+
+.card-soft-shadow {
+  box-shadow: var(--shadow-soft);
+}
+
+.card-soft-shadow-hover {
+  box-shadow: var(--shadow-soft-hover);
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--muted)) 25%,
+    hsl(150 20% 99% / 0.9) 50%,
+    hsl(var(--muted)) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.6s ease-in-out infinite;
+}
+
+.dark .skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--muted)) 25%,
+    hsl(160 18% 19% / 0.9) 50%,
+    hsl(var(--muted)) 75%
+  );
+  background-size: 200% 100%;
+}
+
+/* Soft radial glow blobs behind hero & CTA */
+.radial-glow-emerald {
+  background: radial-gradient(circle, hsl(160 84% 48% / 0.16) 0%, transparent 68%);
+}
+
+.radial-glow-teal {
+  background: radial-gradient(circle, hsl(173 80% 46% / 0.14) 0%, transparent 68%);
+}
+
+.dark .radial-glow-emerald {
+  background: radial-gradient(circle, hsl(160 84% 42% / 0.2) 0%, transparent 68%);
+}
+
+.dark .radial-glow-teal {
+  background: radial-gradient(circle, hsl(173 80% 42% / 0.16) 0%, transparent 68%);
+}
+
+/* Good score subtle glow & confirmed allergen red pulse */
+.score-good-glow {
+  box-shadow:
+    0 0 0 1px hsl(158 76% 40% / 0.2),
+    0 12px 36px -8px hsl(158 76% 42% / 0.28);
+}
+
+.dark .score-good-glow {
+  box-shadow:
+    0 0 0 1px hsl(158 76% 52% / 0.3),
+    0 14px 40px -10px hsl(158 76% 46% / 0.4);
+}
+
+@keyframes allergenAlertPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 0 hsl(0 78% 55% / 0.28),
+      0 6px 22px -6px hsl(0 78% 55% / 0.18);
+  }
+  50% {
+    box-shadow:
+      0 0 0 6px hsl(0 78% 55% / 0),
+      0 8px 26px -4px hsl(0 78% 55% / 0.28);
+  }
+}
+
+.allergen-alert-pulse {
+  animation: allergenAlertPulse 2.4s ease-in-out infinite;
+}
+
+/* Accessibility Mode 1: Large Text */
+html.a11y-large-text {
+  font-size: 18px;
+}
+
+@media (min-width: 1024px) {
+  html.a11y-large-text {
+    font-size: 19px;
+  }
+}
+
+/* Accessibility Mode 2: High Contrast */
+html.a11y-high-contrast {
+  --background: 0 0% 100%;
+  --foreground: 160 45% 4%;
+  --card: 0 0% 100%;
+  --card-foreground: 160 45% 4%;
+  --muted: 150 18% 92%;
+  --muted-foreground: 160 32% 18%;
+  --border: 160 40% 10% / 0.38;
+  --input: 160 40% 10% / 0.48;
+  --primary: 160 92% 26%;
+  --primary-foreground: 0 0% 100%;
+  --safe: 160 92% 24%;
+  --caution: 32 95% 32%;
+  --harmful: 0 84% 38%;
+  --ring: 160 96% 24%;
+}
+
+html.dark.a11y-high-contrast {
+  --background: 0 0% 2%;
+  --foreground: 0 0% 100%;
+  --card: 160 25% 6%;
+  --card-foreground: 0 0% 100%;
+  --muted: 160 22% 12%;
+  --muted-foreground: 150 25% 88%;
+  --border: 150 35% 96% / 0.42;
+  --input: 150 35% 96% / 0.52;
+  --primary: 158 92% 54%;
+  --primary-foreground: 0 0% 0%;
+  --safe: 155 90% 56%;
+  --caution: 42 98% 64%;
+  --harmful: 0 92% 68%;
+  --ring: 158 96% 62%;
+}
+
+html.a11y-high-contrast :focus-visible {
+  outline: 3px solid hsl(var(--ring)) !important;
+  outline-offset: 2px !important;
+}
+
+/* Hide scrollbars cleanly for horizontal carousel */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -1,0 +1,546 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account details, RBAC role, block state, dietary preferences, family profiles, and synced app settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown on profile and navbar.",
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address from Firebase Auth.",
+          "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Profile photo URL or compact compressed JPEG data URL.",
+          "maxLength": 65000
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "description": "User access role. Defaults to user; only admins or console can elevate."
+        },
+        "isBlocked": {
+          "type": "boolean",
+          "description": "Whether the user account has been blocked by an administrator."
+        },
+        "scanCount": {
+          "type": "number",
+          "description": "Count of scans recorded by this user."
+        },
+        "allergies": {
+          "type": "array",
+          "description": "Active allergen keys selected for the current family member."
+        },
+        "diets": {
+          "type": "array",
+          "description": "Active diet preference keys selected for the current family member."
+        },
+        "healthGoal": {
+          "type": "string",
+          "enum": ["balanced", "weightLoss", "diabetic", "kids", "gym"],
+          "description": "Selected nutrition scoring goal."
+        },
+        "activeMemberId": {
+          "type": "string",
+          "description": "Currently selected family member profile ID.",
+          "maxLength": 64
+        },
+        "familyMembers": {
+          "type": "array",
+          "description": "List of family member dietary presets."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"],
+          "description": "Synced light or dark UI theme preference."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "hi", "mr"],
+          "description": "Synced UI language preference."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile document was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "role", "isBlocked", "allergies", "diets", "healthGoal", "createdAt", "updatedAt"]
+    },
+    "UserScan": {
+      "title": "UserScan",
+      "description": "Scanned packaged food analysis record owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Scan document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Owner Firebase Authentication UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Product name.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "brand": {
+          "type": "string",
+          "description": "Brand name.",
+          "maxLength": 120
+        },
+        "variant": {
+          "type": "string",
+          "description": "Optional product variant.",
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "description": "Product category.",
+          "maxLength": 120
+        },
+        "servingSize": {
+          "type": "string",
+          "description": "Serving size string.",
+          "maxLength": 80
+        },
+        "quantity": {
+          "type": "string",
+          "description": "Net pack quantity.",
+          "maxLength": 80
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Product thumbnail URL or compressed data URL.",
+          "maxLength": 180000
+        },
+        "imageSource": {
+          "type": "string",
+          "enum": ["user-upload", "openfoodfacts", "demo", "placeholder"],
+          "description": "Origin of product thumbnail."
+        },
+        "barcode": {
+          "type": "string",
+          "description": "EAN/UPC barcode string.",
+          "maxLength": 64
+        },
+        "claims": {
+          "type": "array",
+          "description": "Pack marketing claims detected on label."
+        },
+        "rawIngredientsText": {
+          "type": "string",
+          "description": "Raw OCR ingredient text.",
+          "maxLength": 8000
+        },
+        "healthScore": {
+          "type": "number",
+          "description": "Computed health score from 0 to 100."
+        },
+        "fssaiLicense": {
+          "type": "string",
+          "description": "Detected FSSAI license number.",
+          "maxLength": 80
+        },
+        "scannedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp of when the scan occurred.",
+          "maxLength": 64
+        },
+        "isVegetarian": {
+          "type": "boolean",
+          "description": "Vegetarian classification flag."
+        },
+        "isVegan": {
+          "type": "boolean",
+          "description": "Vegan classification flag."
+        },
+        "isJainFriendly": {
+          "type": "boolean",
+          "description": "Jain-friendly classification flag."
+        },
+        "allergensPresent": {
+          "type": "array",
+          "description": "Detected allergen keys."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Human-readable analysis summary.",
+          "maxLength": 4000
+        },
+        "ingredients": {
+          "type": "array",
+          "description": "Structured ingredient safety items."
+        },
+        "nutrition": {
+          "type": "array",
+          "description": "Structured nutrition metrics."
+        },
+        "analysisSource": {
+          "type": "string",
+          "enum": ["gemini-ai", "barcode-db", "sample-demo", "off-search", "gemini-estimate"],
+          "description": "Analysis resolution source."
+        },
+        "isEstimatedFromFront": {
+          "type": "boolean",
+          "description": "Whether ingredients were estimated from front-of-pack."
+        },
+        "ingredientStats": {
+          "type": "object",
+          "description": "Ingredient analysis completion counts."
+        },
+        "capturedSides": {
+          "type": "array",
+          "description": "Sides of pack captured during scan."
+        },
+        "isFavorite": {
+          "type": "boolean",
+          "description": "User favorite bookmark flag."
+        },
+        "mfgDate": {
+          "type": "string",
+          "description": "Printed manufacture or packed date.",
+          "maxLength": 120
+        },
+        "expiryDate": {
+          "type": "string",
+          "description": "Printed expiry or use-by date.",
+          "maxLength": 120
+        },
+        "bestBeforeText": {
+          "type": "string",
+          "description": "Printed best-before duration text.",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was created in Firestore."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was last updated in Firestore."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "name",
+        "brand",
+        "category",
+        "servingSize",
+        "imageUrl",
+        "healthScore",
+        "fssaiLicense",
+        "scannedAt",
+        "isVegetarian",
+        "isVegan",
+        "isJainFriendly",
+        "allergensPresent",
+        "summary",
+        "ingredients",
+        "nutrition",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FssaiIngredient": {
+      "title": "FssaiIngredient",
+      "description": "Admin-managed FSSAI additive/ingredient override or addition merged with bundled fssai.json.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Normalized INS identifier slug.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Additive or ingredient display name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "insNumber": {
+          "type": "string",
+          "description": "FSSAI INS number or code.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "description": "Additive functional category.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "safetyLevel": {
+          "type": "string",
+          "enum": ["safe", "caution", "harmful"],
+          "description": "Safety rating."
+        },
+        "note": {
+          "type": "string",
+          "description": "FSSAI regulatory and health guidance note.",
+          "maxLength": 600
+        },
+        "isDeleted": {
+          "type": "boolean",
+          "description": "Tombstone flag to hide a bundled additive entry."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Admin UID who modified the entry.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp."
+        }
+      },
+      "required": ["id", "name", "insNumber", "category", "safetyLevel", "note", "isDeleted", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "FeedbackReport": {
+      "title": "FeedbackReport",
+      "description": "User-submitted product analysis feedback and correction report.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Report document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Author user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Author email.",
+          "maxLength": 160
+        },
+        "userName": {
+          "type": "string",
+          "description": "Author display name.",
+          "maxLength": 80
+        },
+        "productId": {
+          "type": "string",
+          "description": "Referenced product ID.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "productName": {
+          "type": "string",
+          "description": "Referenced product name.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "vote": {
+          "type": "string",
+          "enum": ["up", "down"],
+          "description": "Helpful or needs-correction vote."
+        },
+        "comment": {
+          "type": "string",
+          "description": "Optional user correction note.",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved"],
+          "description": "Moderation review status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Submission timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp."
+        }
+      },
+      "required": ["id", "userId", "productId", "productName", "vote", "comment", "status", "createdAt", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact form submission delivered to the admin inbox.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Message document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Sender name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Sender email address.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "topic": {
+          "type": "string",
+          "description": "Inquiry topic.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "description": "Inquiry message body.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["unread", "read"],
+          "description": "Inbox read status."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Optional authenticated sender UID.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Submission timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last status update timestamp."
+        }
+      },
+      "required": ["id", "name", "email", "topic", "message", "status", "createdAt", "updatedAt"]
+    },
+    "AnnouncementConfig": {
+      "title": "AnnouncementConfig",
+      "description": "Global site-wide announcement banner configured by admins.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the announcement banner is visible across the app."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short announcement heading.",
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "description": "Announcement banner body text.",
+          "maxLength": 400
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["emerald", "info", "warning"],
+          "description": "Visual severity tone."
+        },
+        "linkText": {
+          "type": "string",
+          "description": "Optional CTA label.",
+          "maxLength": 60
+        },
+        "linkUrl": {
+          "type": "string",
+          "description": "Optional CTA path or URL.",
+          "maxLength": 200
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Admin UID who updated the banner.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update timestamp."
+        }
+      },
+      "required": ["enabled", "title", "message", "tone", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile document storing RBAC role, block status, account details, dietary preferences, and synced settings."
+    },
+    "/users/{userId}/scans/{scanId}": {
+      "schema": { "$ref": "#/entities/UserScan" },
+      "description": "Owner-only subcollection storing each user's synced packaged food scan history."
+    },
+    "/fssai_ingredients/{entryId}": {
+      "schema": { "$ref": "#/entities/FssaiIngredient" },
+      "description": "Admin-managed FSSAI additive/ingredient overrides merged with bundled fssai.json."
+    },
+    "/feedback_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/FeedbackReport" },
+      "description": "User analysis feedback and issue reports reviewed by admins."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact form messages delivered to the admin inbox."
+    },
+    "/app_config/announcement": {
+      "schema": { "$ref": "#/entities/AnnouncementConfig" },
+      "description": "Global announcement banner configuration managed by admins."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "LabelSense — AI Ingredient Analysis",
+  "description": "Scan packaged food labels to decode FSSAI additives, inspect nutrition metrics, and catch personalized allergens in English, Hindi, and Marathi.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

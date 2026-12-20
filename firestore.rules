@@ -1,0 +1,608 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'sameermujawar84200@gmail.com'
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin'
+        );
+    }
+
+    function isNotBlocked() {
+      return isSignedIn()
+        && (
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBlocked', false) != true
+        );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isValidOptionalStringList(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'allergies', 'diets', 'healthGoal', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoUrl',
+          'role',
+          'isBlocked',
+          'scanCount',
+          'allergies',
+          'diets',
+          'healthGoal',
+          'activeMemberId',
+          'familyMembers',
+          'theme',
+          'language',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isValidString(data.displayName, 0, 80)
+        && isValidOptionalString(data, 'email', 160)
+        && isValidOptionalString(data, 'photoUrl', 65000)
+        && (!('role' in data) || data.role in ['user', 'admin'])
+        && isValidOptionalBool(data, 'isBlocked')
+        && (!('scanCount' in data) || (data.scanCount is int && data.scanCount >= 0 && data.scanCount <= 1000000))
+        && isValidStringList(data.allergies, 12)
+        && isValidStringList(data.diets, 12)
+        && data.healthGoal in ['balanced', 'weightLoss', 'diabetic', 'kids', 'gym']
+        && isValidOptionalString(data, 'activeMemberId', 64)
+        && (!('familyMembers' in data) || (
+          data.familyMembers is list &&
+          data.familyMembers.size() <= 12 &&
+          (data.familyMembers.size() == 0 || data.familyMembers[0] is map)
+        ))
+        && (!('theme' in data) || data.theme in ['light', 'dark'])
+        && (!('language' in data) || data.language in ['en', 'hi', 'mr'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserScan(data, userId, scanId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'name',
+          'brand',
+          'category',
+          'servingSize',
+          'imageUrl',
+          'healthScore',
+          'fssaiLicense',
+          'scannedAt',
+          'isVegetarian',
+          'isVegan',
+          'isJainFriendly',
+          'allergensPresent',
+          'summary',
+          'ingredients',
+          'nutrition',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'name',
+          'brand',
+          'variant',
+          'category',
+          'servingSize',
+          'quantity',
+          'imageUrl',
+          'imageSource',
+          'barcode',
+          'claims',
+          'rawIngredientsText',
+          'healthScore',
+          'fssaiLicense',
+          'scannedAt',
+          'isVegetarian',
+          'isVegan',
+          'isJainFriendly',
+          'allergensPresent',
+          'summary',
+          'ingredients',
+          'nutrition',
+          'analysisSource',
+          'isEstimatedFromFront',
+          'ingredientStats',
+          'capturedSides',
+          'isFavorite',
+          'mfgDate',
+          'expiryDate',
+          'bestBeforeText',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == scanId
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid == userId
+        && isValidString(data.name, 1, 200)
+        && isValidString(data.brand, 0, 120)
+        && isValidOptionalString(data, 'variant', 120)
+        && isValidString(data.category, 0, 120)
+        && isValidString(data.servingSize, 0, 80)
+        && isValidOptionalString(data, 'quantity', 80)
+        && isValidString(data.imageUrl, 0, 180000)
+        && (!('imageSource' in data) || data.imageSource in ['user-upload', 'openfoodfacts', 'demo', 'placeholder'])
+        && isValidOptionalString(data, 'barcode', 64)
+        && isValidOptionalStringList(data, 'claims', 30)
+        && isValidOptionalString(data, 'rawIngredientsText', 8000)
+        && (data.healthScore is int || data.healthScore is float)
+        && data.healthScore >= 0
+        && data.healthScore <= 100
+        && isValidString(data.fssaiLicense, 0, 80)
+        && isValidString(data.scannedAt, 1, 64)
+        && data.isVegetarian is bool
+        && data.isVegan is bool
+        && data.isJainFriendly is bool
+        && isValidStringList(data.allergensPresent, 12)
+        && isValidString(data.summary, 0, 4000)
+        && data.ingredients is list
+        && data.ingredients.size() <= 150
+        && (data.ingredients.size() == 0 || data.ingredients[0] is map)
+        && data.nutrition is list
+        && data.nutrition.size() <= 20
+        && (data.nutrition.size() == 0 || data.nutrition[0] is map)
+        && (!('analysisSource' in data) || data.analysisSource in ['gemini-ai', 'barcode-db', 'sample-demo', 'off-search', 'gemini-estimate'])
+        && isValidOptionalBool(data, 'isEstimatedFromFront')
+        && (!('ingredientStats' in data) || data.ingredientStats is map)
+        && isValidOptionalStringList(data, 'capturedSides', 10)
+        && isValidOptionalBool(data, 'isFavorite')
+        && isValidOptionalString(data, 'mfgDate', 120)
+        && isValidOptionalString(data, 'expiryDate', 120)
+        && isValidOptionalString(data, 'bestBeforeText', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFssaiIngredient(data, entryId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'insNumber',
+          'category',
+          'safetyLevel',
+          'note',
+          'isDeleted',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'insNumber',
+          'category',
+          'safetyLevel',
+          'note',
+          'isDeleted',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == entryId
+        && isValidString(data.name, 1, 160)
+        && isValidString(data.insNumber, 1, 40)
+        && isValidString(data.category, 1, 80)
+        && data.safetyLevel in ['safe', 'caution', 'harmful']
+        && isValidString(data.note, 0, 600)
+        && data.isDeleted is bool
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedbackReport(data, reportId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'productId',
+          'productName',
+          'vote',
+          'comment',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'userEmail',
+          'userName',
+          'productId',
+          'productName',
+          'vote',
+          'comment',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == reportId
+        && isValidId(data.userId)
+        && isValidOptionalString(data, 'userEmail', 160)
+        && isValidOptionalString(data, 'userName', 80)
+        && isValidString(data.productId, 1, 128)
+        && isValidString(data.productName, 1, 200)
+        && data.vote in ['up', 'down']
+        && isValidString(data.comment, 0, 1000)
+        && data.status in ['open', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data, messageId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'email',
+          'topic',
+          'message',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'email',
+          'topic',
+          'message',
+          'status',
+          'userId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == messageId
+        && isValidString(data.name, 1, 80)
+        && isValidString(data.email, 3, 160)
+        && isValidString(data.topic, 1, 80)
+        && isValidString(data.message, 1, 2000)
+        && data.status in ['unread', 'read']
+        && isValidOptionalString(data, 'userId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncementConfig(data) {
+      return data.keys().hasAll([
+          'enabled',
+          'title',
+          'message',
+          'tone',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled',
+          'title',
+          'message',
+          'tone',
+          'linkText',
+          'linkUrl',
+          'updatedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.enabled is bool
+        && isValidString(data.title, 0, 120)
+        && isValidString(data.message, 0, 400)
+        && data.tone in ['emerald', 'info', 'warning']
+        && isValidOptionalString(data, 'linkText', 60)
+        && isValidOptionalString(data, 'linkUrl', 200)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection test doc check (no PII, read-only)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Admin collectionGroup read over all scans for analytics charts
+    match /{path=**}/scans/{scanId} {
+      allow get, list: if isAdmin();
+    }
+
+    // Public-readable FSSAI reference overrides, admin-writable
+    match /fssai_ingredients/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if existing().insNumber >= '';
+      allow create: if isAdmin()
+        && isValidId(entryId)
+        && isValidFssaiIngredient(incoming(), entryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(entryId)
+        && isValidFssaiIngredient(incoming(), entryId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'insNumber',
+          'category',
+          'safetyLevel',
+          'note',
+          'isDeleted',
+          'updatedBy',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // User feedback & issue reports
+    match /feedback_reports/{reportId} {
+      allow get: if isValidId(reportId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isNotBlocked()
+        && isValidId(reportId)
+        && isValidFeedbackReport(incoming(), reportId)
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidFeedbackReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // Contact messages inbox (public submit, admin-only read/manage)
+    match /contact_messages/{messageId} {
+      allow get: if isAdmin() && isValidId(messageId);
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId)
+        && isValidContactMessage(incoming(), messageId)
+        && incoming().status == 'unread'
+        && (!('userId' in incoming()) || (isSignedIn() && incoming().userId == request.auth.uid))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(messageId)
+        && isValidContactMessage(incoming(), messageId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    // Global announcement banner
+    match /app_config/{configId} {
+      allow get: if configId == 'announcement';
+      allow list: if false;
+      allow create: if isAdmin()
+        && configId == 'announcement'
+        && isValidAnnouncementConfig(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && configId == 'announcement'
+        && isValidAnnouncementConfig(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled',
+          'title',
+          'message',
+          'tone',
+          'linkText',
+          'linkUrl',
+          'updatedBy',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && configId == 'announcement';
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && (
+          incoming().get('role', 'user') == 'user'
+          || (isBootstrappedAdmin() && incoming().get('role', 'user') == 'admin')
+        )
+        && incoming().get('isBlocked', false) == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isBlocked', 'role', 'updatedAt'])
+          ) ||
+          (
+            isOwner(userId)
+            && isNotBlocked()
+            && incoming().get('role', 'user') == existing().get('role', 'user')
+            && incoming().get('isBlocked', false) == existing().get('isBlocked', false)
+            && (
+              // Action: Update profile name, photo, or email metadata
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'email', 'updatedAt']) ||
+              // Action: Update scanCount
+              incoming().diff(existing()).affectedKeys().hasOnly(['scanCount', 'updatedAt']) ||
+              // Action: Sync dietary profile, allergies, family members, or preferences
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'allergies',
+                'diets',
+                'healthGoal',
+                'activeMemberId',
+                'familyMembers',
+                'theme',
+                'language',
+                'updatedAt'
+              ]) ||
+              // Action: Full account + preferences sync
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName',
+                'photoUrl',
+                'email',
+                'allergies',
+                'diets',
+                'healthGoal',
+                'activeMemberId',
+                'familyMembers',
+                'theme',
+                'language',
+                'updatedAt'
+              ])
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /scans/{scanId} {
+        allow get: if isValidId(userId) && isValidId(scanId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin() || (isOwner(userId) && existing().ownerUid == request.auth.uid);
+        allow create: if isOwner(userId)
+          && isNotBlocked()
+          && isValidId(userId)
+          && isValidId(scanId)
+          && isValidUserScan(incoming(), userId, scanId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId)
+          && isNotBlocked()
+          && isValidId(userId)
+          && isValidId(scanId)
+          && isValidUserScan(incoming(), userId, scanId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            // Action: Toggle favorite
+            incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt']) ||
+            // Action: Update pack photo
+            incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'imageSource', 'updatedAt']) ||
+            // Action: Edit pack manufacture / expiry dates
+            incoming().diff(existing()).affectedKeys().hasOnly(['mfgDate', 'expiryDate', 'bestBeforeText', 'updatedAt']) ||
+            // Action: Re-save / refresh scan record
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'brand',
+              'variant',
+              'category',
+              'servingSize',
+              'quantity',
+              'imageUrl',
+              'imageSource',
+              'barcode',
+              'claims',
+              'rawIngredientsText',
+              'healthScore',
+              'fssaiLicense',
+              'scannedAt',
+              'isVegetarian',
+              'isVegan',
+              'isJainFriendly',
+              'allergensPresent',
+              'summary',
+              'ingredients',
+              'nutrition',
+              'analysisSource',
+              'isEstimatedFromFront',
+              'ingredientStats',
+              'capturedSides',
+              'isFavorite',
+              'mfgDate',
+              'expiryDate',
+              'bestBeforeText',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId) && isValidId(scanId) && (isOwner(userId) || isAdmin());
+      }
+    }
+  }
+}
