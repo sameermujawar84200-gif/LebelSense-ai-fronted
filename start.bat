@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-echo === LabelSense Windows Launcher ===
+echo === LabelSense AI Windows Launcher ===
 
 where node >nul 2>nul
 if errorlevel 1 (
@@ -38,6 +38,6 @@ if not exist "dist\index.html" (
 )
 
 set NODE_ENV=production
-echo [INFO] Starting LabelSense Express + SQLite server on http://localhost:3000 ...
+echo [INFO] Starting LabelSense AI server on http://localhost:3000 ...
 node --no-warnings=ExperimentalWarning server.ts
 pause

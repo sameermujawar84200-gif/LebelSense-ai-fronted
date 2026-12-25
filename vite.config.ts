@@ -7,6 +7,12 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    root: path.resolve(__dirname, 'frontend'),
+    publicDir: path.resolve(__dirname, 'frontend/public'),
+    build: {
+      outDir: path.resolve(__dirname, 'dist'),
+      emptyOutDir: true,
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -21,8 +27,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'LabelSense — Food, Cosmetics & Supplements Ingredient Analysis',
-          short_name: 'LabelSense',
+          name: 'LabelSense AI — Food, Cosmetics & Supplements Ingredient Analysis',
+          short_name: 'LabelSense AI',
           description:
             'Scan labels across Food, Cosmetics, and Supplements to understand ingredients, allergens, skin flags, and nutrition details in English, Hindi, and Marathi.',
           theme_color: '#D96548',
@@ -92,9 +98,6 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -103,7 +106,7 @@ export default defineConfig(() => {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const srcAssets = path.resolve(__dirname, 'frontend/src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
@@ -113,14 +116,12 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(__dirname, 'frontend'),
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      // Keep HMR controlled by DISABLE_HMR in managed preview environments.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };
