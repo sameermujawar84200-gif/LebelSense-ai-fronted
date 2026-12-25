@@ -15,24 +15,24 @@ export type ButtonVariant =
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
 
 export const buttonVariants = cva(
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[12px] font-semibold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl font-bold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
         primary:
-          'bg-primary text-primary-foreground shadow-[0_6px_20px_-6px_hsl(160_84%_39%/0.45)] hover:brightness-95',
+          'bg-[#D96548] text-white shadow-[0_6px_18px_-4px_rgba(217,101,72,0.45)] hover:bg-[#C45337] hover:shadow-[0_10px_22px_-4px_rgba(196,83,55,0.48)]',
         gradient:
-          'bg-gradient-brand text-white shadow-[0_8px_24px_-8px_hsl(166_82%_38%/0.55)] hover:shadow-[0_12px_28px_-8px_hsl(166_82%_38%/0.65)]',
+          'bg-gradient-brand text-white shadow-[0_8px_20px_-4px_rgba(217,101,72,0.45)] hover:shadow-[0_12px_26px_-4px_rgba(196,83,55,0.5)]',
         secondary:
-          'border border-border bg-card text-foreground shadow-[var(--shadow-soft)] hover:bg-muted/70',
+          'border border-[#C5DFDC] bg-[#E6F2F1] text-[#1F6E68] hover:bg-[#D7EBE9] dark:border-[#2E5D58] dark:bg-[#17302E] dark:text-[#7CD0C8] dark:hover:bg-[#1E3D3A]',
         outline:
-          'border border-primary/35 bg-card/80 text-foreground hover:border-primary/60 hover:bg-primary/5',
+          'border border-[#1F6E68]/35 bg-card text-[#1F6E68] shadow-[0_2px_8px_rgba(43,38,35,0.05)] hover:border-[#1F6E68]/65 hover:bg-[#E6F2F1]/70 dark:border-[#7CD0C8]/35 dark:text-[#7CD0C8] dark:hover:bg-[#17302E]/60',
         ghost:
-          'text-muted-foreground hover:bg-muted/80 hover:text-foreground',
+          'font-semibold text-muted-foreground hover:bg-[#F1F3F4] hover:text-[#2B2623] dark:hover:bg-secondary dark:hover:text-foreground',
         danger:
-          'border border-harmful/25 bg-harmful-soft text-harmful-foreground hover:brightness-95',
+          'border border-[#FAD2CF] bg-[#FCE8E6] text-[#C5221F] hover:brightness-95 dark:border-harmful/30 dark:bg-harmful-soft dark:text-harmful-foreground',
         link:
-          'text-primary underline-offset-4 hover:underline',
+          'font-semibold text-[#1F6E68] underline-offset-4 hover:underline dark:text-[#7CD0C8]',
       },
       size: {
         sm: 'h-9 px-3.5 text-xs',

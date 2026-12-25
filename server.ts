@@ -4,8 +4,51 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { createServer as createViteServer } from 'vite';
+import {
+  createIngredientId,
+  createSessionToken,
+  createUserId,
+  extractBearerToken,
+  hashPassword,
+  hashSessionToken,
+  isValidEmail,
+  normalizeEmail,
+  sanitizeSourceField,
+  SESSION_TTL_MS,
+  timingSafeEqualString,
+  validateDisplayName,
+  validatePassword,
+  verifyPassword,
+} from './server/auth.ts';
+import {
+  initSqliteDb,
+  type SqliteIngredientInput,
+  type SqlitePublicUser,
+} from './server/sqliteDb.ts';
+
+interface AuthenticatedRequest extends Request {
+  authUser?: SqlitePublicUser;
+  sessionTokenHash?: string;
+}
+
+const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
+const AUTH_RATE_MAX_ATTEMPTS = 25;
+const authAttemptsByIp = new Map<string, number[]>();
+
+function checkAuthRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const cutoff = now - AUTH_RATE_WINDOW_MS;
+  const recent = (authAttemptsByIp.get(ip) ?? []).filter((ts) => ts > cutoff);
+  if (recent.length >= AUTH_RATE_MAX_ATTEMPTS) {
+    authAttemptsByIp.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  authAttemptsByIp.set(ip, recent);
+  return true;
+}
 
 interface FssaiEntry {
   name: string;
@@ -16,14 +59,14 @@ interface FssaiEntry {
 }
 
 const PORT = Number(process.env.PORT || 3000);
-const MODEL_NAME = 'gemini-4-hydrogen';
-const FALLBACK_MODEL_NAME = 'gemini-3.5-flash-lite';
+const MODEL_NAME = 'gemini-3.5-flash-lite';
+const FALLBACK_MODEL_NAME = 'gemini-4-hydrogen';
 
 const fssaiPath = path.resolve(process.cwd(), 'src/data/fssai.json');
 const fssaiData: FssaiEntry[] = JSON.parse(fs.readFileSync(fssaiPath, 'utf8'));
 
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
@@ -40,7 +83,7 @@ function getGeminiClient(): GoogleGenAI | null {
 
 let cachedTtsClient: { key: string; client: GoogleGenAI } | null = null;
 function getTtsGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
@@ -98,6 +141,18 @@ function shouldFallbackModel(err: unknown): boolean {
   );
 }
 
+function isTimeoutOrDeadlineError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+  return (
+    lower.includes('504') ||
+    lower.includes('deadline') ||
+    lower.includes('expired') ||
+    lower.includes('timeout') ||
+    lower.includes('aborted')
+  );
+}
+
 function getOrderedModels(): string[] {
   const now = Date.now();
   const active = ALL_MODELS.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now);
@@ -111,7 +166,7 @@ function getOrderedModels(): string[] {
 
 function noteModelFailure(modelUsed: string, err: unknown) {
   if (!shouldFallbackModel(err)) return;
-  const cooldownMs = isDailyQuotaError(err) ? 60 * 60 * 1000 : 2 * 60 * 1000;
+  const cooldownMs = isDailyQuotaError(err) ? 60 * 60 * 1000 : 5 * 60 * 1000;
   modelCooldownUntil.set(modelUsed, Date.now() + cooldownMs);
 }
 
@@ -131,8 +186,8 @@ async function generateWithModelFallback(
         if (!shouldFallbackModel(err)) {
           throw err;
         }
-        // Only retry the same model once on transient non-daily errors (503/504/timeout)
-        if (!isDailyQuotaError(err) && retry === 0) {
+        // Fail over immediately on daily quota or 504/deadline timeouts instead of double-waiting
+        if (!isDailyQuotaError(err) && !isTimeoutOrDeadlineError(err) && retry === 0) {
           await new Promise((r) => setTimeout(r, 700));
           continue;
         }
@@ -221,7 +276,7 @@ function classifyGeminiError(err: unknown): { status: number; code: string; mess
     return {
       status: 503,
       code: 'API_KEY_MISSING',
-      message: 'Gemini API key is not configured or lacks permission. Check Settings > Secrets.',
+      message: 'Gemini API key is not configured or lacks permission. Set GEMINI_API_KEY in your .env file.',
     };
   }
   if (
@@ -428,10 +483,707 @@ const CURATED_SAMPLE_BARCODES: Record<
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
+  const sqliteDb = initSqliteDb();
+
+  app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, fssaiCount: fssaiData.length });
+    const stats = sqliteDb.getStats();
+    res.json({
+      ok: true,
+      sqlite: true,
+      fssaiCount: fssaiData.length,
+      geminiConfigured: Boolean(getGeminiClient()),
+      ...stats,
+    });
+  });
+
+  // Clean up any expired sessions on startup and enforce ADMIN_EMAIL role if configured
+  sqliteDb.deleteExpiredSessions();
+  const configuredAdminEmail = normalizeEmail(process.env.ADMIN_EMAIL || '');
+  const configuredAdminSetupCode = (process.env.ADMIN_SETUP_CODE || '').trim();
+  if (configuredAdminEmail) {
+    sqliteDb.ensureAdminByEmail(configuredAdminEmail);
+  }
+
+  // ---- Auth & Role Middleware ----
+  const requireAuth = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const token = extractBearerToken(req.headers.authorization);
+    if (!token) {
+      res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: 'Please log in to continue.' });
+      return;
+    }
+    const tokenHash = hashSessionToken(token);
+    const user = sqliteDb.getSessionUser(tokenHash);
+    if (!user) {
+      res.status(401).json({ ok: false, code: 'SESSION_INVALID', message: 'Your session has expired. Please log in again.' });
+      return;
+    }
+    req.authUser = user;
+    req.sessionTokenHash = tokenHash;
+    next();
+  };
+
+  const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!req.authUser) {
+      res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', message: 'Please log in to continue.' });
+      return;
+    }
+    if (req.authUser.role !== 'admin') {
+      res.status(403).json({
+        ok: false,
+        code: 'ADMIN_REQUIRED',
+        message: 'Admin role is required to perform this action.',
+      });
+      return;
+    }
+    next();
+  };
+
+  function validateIngredientPayload(
+    body: unknown,
+    isCreate: boolean
+  ): { ok: true; data: Partial<SqliteIngredientInput> } | { ok: false; message: string } {
+    if (!isObject(body)) return { ok: false, message: 'Invalid ingredient payload.' };
+
+    const validCategories = new Set(['food', 'cosmetics', 'supplements']);
+    const validSafety = new Set(['safe', 'caution', 'harmful', 'unverified']);
+    const data: Partial<SqliteIngredientInput> = {};
+
+    if (isCreate || body.name !== undefined) {
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (!name || name.length > 140) {
+        return { ok: false, message: 'Ingredient name is required (max 140 characters).' };
+      }
+      data.name = name;
+    }
+
+    if (isCreate || body.category !== undefined) {
+      const category = typeof body.category === 'string' ? body.category.trim().toLowerCase() : '';
+      if (!validCategories.has(category)) {
+        return { ok: false, message: 'Category must be food, cosmetics, or supplements.' };
+      }
+      data.category = category as 'food' | 'cosmetics' | 'supplements';
+    }
+
+    if (isCreate || body.safetyLevel !== undefined) {
+      const safetyLevel =
+        typeof body.safetyLevel === 'string' ? body.safetyLevel.trim().toLowerCase() : 'unverified';
+      if (!validSafety.has(safetyLevel)) {
+        return { ok: false, message: 'Safety level must be safe, caution, harmful, or unverified.' };
+      }
+      data.safetyLevel = safetyLevel as 'safe' | 'caution' | 'harmful' | 'unverified';
+    }
+
+    if (body.code !== undefined) {
+      data.code = typeof body.code === 'string' ? body.code.trim().slice(0, 40) : '';
+    }
+    if (body.group !== undefined) {
+      data.group = typeof body.group === 'string' ? body.group.trim().slice(0, 80) : '';
+    }
+    if (body.purpose !== undefined) {
+      data.purpose = typeof body.purpose === 'string' ? body.purpose.trim().slice(0, 400) : '';
+    }
+    if (body.concern !== undefined) {
+      data.concern = typeof body.concern === 'string' ? body.concern.trim().slice(0, 500) : '';
+    }
+    if (body.aliases !== undefined) {
+      if (Array.isArray(body.aliases)) {
+        data.aliases = body.aliases
+          .map((item) => (typeof item === 'string' ? item.trim().slice(0, 80) : ''))
+          .filter(Boolean)
+          .slice(0, 25);
+      } else if (typeof body.aliases === 'string') {
+        data.aliases = body.aliases
+          .split(',')
+          .map((item) => item.trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 25);
+      }
+    }
+    if (body.allergen !== undefined) {
+      data.allergen = Boolean(body.allergen);
+    }
+    if (body.verified !== undefined) {
+      data.verified = Boolean(body.verified);
+    }
+    if (body.source !== undefined) {
+      const sourceCheck = sanitizeSourceField(body.source);
+      if (!sourceCheck.ok) {
+        return { ok: false, message: sourceCheck.message };
+      }
+      data.source = sourceCheck.value;
+    }
+
+    return { ok: true, data };
+  }
+
+  // ---- Auth Routes ----
+  app.post('/api/auth/signup', (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMIT',
+        message: 'Too many attempts. Please wait a few minutes and try again.',
+      });
+      return;
+    }
+
+    const rawName = typeof req.body?.name === 'string' ? req.body.name : '';
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    const nameError = validateDisplayName(rawName);
+    if (nameError) {
+      res.status(400).json({ ok: false, code: 'INVALID_INPUT', message: nameError });
+      return;
+    }
+    const email = normalizeEmail(rawEmail);
+    if (!isValidEmail(email)) {
+      res.status(400).json({ ok: false, code: 'INVALID_INPUT', message: 'Please enter a valid email address.' });
+      return;
+    }
+    const passwordError = validatePassword(rawPassword);
+    if (passwordError) {
+      res.status(400).json({ ok: false, code: 'INVALID_INPUT', message: passwordError });
+      return;
+    }
+
+    try {
+      const passwordHash = hashPassword(rawPassword);
+      const assignedRole =
+        configuredAdminEmail && email === configuredAdminEmail ? 'admin' : 'user';
+      const created = sqliteDb.createUser({
+        id: createUserId(),
+        name: rawName.trim(),
+        email,
+        passwordHash,
+        role: assignedRole,
+      });
+      if (!created.ok) {
+        res.status(409).json({
+          ok: false,
+          code: 'EMAIL_EXISTS',
+          message: 'An account with this email already exists.',
+        });
+        return;
+      }
+
+      const token = createSessionToken();
+      const tokenHash = hashSessionToken(token);
+      const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+      sqliteDb.createSession(created.user.id, tokenHash, expiresAt);
+
+      res.status(201).json({
+        ok: true,
+        token,
+        expiresAt,
+        user: created.user,
+      });
+    } catch (err) {
+      logServerError('POST /api/auth/signup', err);
+      res.status(500).json({ ok: false, message: 'Failed to create account.' });
+    }
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMIT',
+        message: 'Too many attempts. Please wait a few minutes and try again.',
+      });
+      return;
+    }
+
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+    const email = normalizeEmail(rawEmail);
+
+    if (!email || !rawPassword) {
+      res.status(400).json({ ok: false, code: 'INVALID_INPUT', message: 'Email and password are required.' });
+      return;
+    }
+
+    try {
+      const userRecord = sqliteDb.getUserByEmail(email);
+      if (!userRecord || !verifyPassword(rawPassword, userRecord.passwordHash)) {
+        res.status(401).json({
+          ok: false,
+          code: 'INVALID_CREDENTIALS',
+          message: 'Invalid email or password.',
+        });
+        return;
+      }
+
+      if (configuredAdminEmail && userRecord.email === configuredAdminEmail && userRecord.role !== 'admin') {
+        sqliteDb.ensureAdminByEmail(configuredAdminEmail);
+        userRecord.role = 'admin';
+      }
+
+      const token = createSessionToken();
+      const tokenHash = hashSessionToken(token);
+      const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+      sqliteDb.createSession(userRecord.id, tokenHash, expiresAt);
+
+      res.json({
+        ok: true,
+        token,
+        expiresAt,
+        user: {
+          id: userRecord.id,
+          name: userRecord.name,
+          email: userRecord.email,
+          role: userRecord.role,
+          createdAt: userRecord.createdAt,
+        },
+      });
+    } catch (err) {
+      logServerError('POST /api/auth/login', err);
+      res.status(500).json({ ok: false, message: 'Login failed.' });
+    }
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    try {
+      const token = extractBearerToken(req.headers.authorization);
+      if (token) {
+        sqliteDb.deleteSession(hashSessionToken(token));
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      logServerError('POST /api/auth/logout', err);
+      res.status(500).json({ ok: false, message: 'Logout failed.' });
+    }
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    res.json({ ok: true, user: req.authUser });
+  });
+
+  // ---- SQLite REST API: Scans / My Shelf (strictly per-user) ----
+  app.get('/api/scans', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const scans = sqliteDb.getAllScans(req.authUser!.id);
+      res.json({ ok: true, scans });
+    } catch (err) {
+      logServerError('GET /api/scans', err);
+      res.status(500).json({ ok: false, message: 'Failed to load scans from SQLite.' });
+    }
+  });
+
+  app.post('/api/scans', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const scan = req.body?.scan ?? req.body;
+    if (!isObject(scan) || typeof scan.id !== 'string' || !scan.id.trim() || scan.id.length > 160) {
+      res.status(400).json({ ok: false, message: 'Valid scan object with id is required.' });
+      return;
+    }
+    try {
+      sqliteDb.upsertScan(
+        req.authUser!.id,
+        scan as { id: string; name: string; brand: string; healthScore: number; scannedAt: string }
+      );
+      res.json({ ok: true, id: scan.id });
+    } catch (err) {
+      logServerError('POST /api/scans', err);
+      res.status(500).json({ ok: false, message: 'Failed to save scan to SQLite.' });
+    }
+  });
+
+  app.post('/api/scans/bulk', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const scans = req.body?.scans;
+    if (!Array.isArray(scans)) {
+      res.status(400).json({ ok: false, message: 'scans array is required.' });
+      return;
+    }
+    try {
+      const safeScans = scans
+        .slice(0, 200)
+        .filter((s): s is { id: string; name: string; brand: string; healthScore: number; scannedAt: string } =>
+          Boolean(isObject(s) && typeof s.id === 'string' && s.id.trim() && s.id.length <= 160)
+        );
+      const count = sqliteDb.upsertManyScans(req.authUser!.id, safeScans);
+      res.json({ ok: true, count });
+    } catch (err) {
+      logServerError('POST /api/scans/bulk', err);
+      res.status(500).json({ ok: false, message: 'Failed to bulk save scans.' });
+    }
+  });
+
+  app.patch('/api/scans/:id/favorite', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const { isFavorite } = req.body ?? {};
+    if (!id || id.length > 160 || typeof isFavorite !== 'boolean') {
+      res.status(400).json({ ok: false, message: 'Valid id and boolean isFavorite required.' });
+      return;
+    }
+    try {
+      const updated = sqliteDb.setScanFavorite(req.authUser!.id, id, isFavorite);
+      if (!updated) {
+        res.status(404).json({ ok: false, message: 'Scan not found.' });
+        return;
+      }
+      res.json({ ok: true, id, isFavorite });
+    } catch (err) {
+      logServerError('PATCH /api/scans/:id/favorite', err);
+      res.status(500).json({ ok: false, message: 'Failed to update favorite status.' });
+    }
+  });
+
+  app.delete('/api/scans/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    if (!id || id.length > 160) {
+      res.status(400).json({ ok: false, message: 'Valid scan id required.' });
+      return;
+    }
+    try {
+      const deleted = sqliteDb.deleteScanById(req.authUser!.id, id);
+      if (!deleted) {
+        res.status(404).json({ ok: false, message: 'Scan not found.' });
+        return;
+      }
+      res.json({ ok: true, id });
+    } catch (err) {
+      logServerError('DELETE /api/scans/:id', err);
+      res.status(500).json({ ok: false, message: 'Failed to delete scan.' });
+    }
+  });
+
+  app.delete('/api/scans', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      sqliteDb.clearAllScans(req.authUser!.id);
+      res.json({ ok: true });
+    } catch (err) {
+      logServerError('DELETE /api/scans', err);
+      res.status(500).json({ ok: false, message: 'Failed to clear scans.' });
+    }
+  });
+
+  // ---- SQLite REST API: Profile & Family Members (strictly per-user) ----
+  app.get('/api/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userId = req.authUser!.id;
+      const familyMembers = sqliteDb.getFamilyMembers(userId);
+      const profile = sqliteDb.getSetting<Record<string, unknown>>(userId, 'user_profile');
+      res.json({ ok: true, profile, familyMembers });
+    } catch (err) {
+      logServerError('GET /api/profile', err);
+      res.status(500).json({ ok: false, message: 'Failed to load profile from SQLite.' });
+    }
+  });
+
+  app.put('/api/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const { profile } = req.body ?? {};
+    if (!isObject(profile)) {
+      res.status(400).json({ ok: false, message: 'profile object is required.' });
+      return;
+    }
+    try {
+      const userId = req.authUser!.id;
+      if (Array.isArray(profile.familyMembers)) {
+        const validMembers = profile.familyMembers
+          .slice(0, 50)
+          .filter((m): m is Record<string, unknown> => isObject(m) && typeof m.id === 'string' && Boolean(m.id.trim()))
+          .map((m) => ({
+            id: String(m.id).trim(),
+            name: String(m.name || 'Member').trim().slice(0, 80),
+            role: typeof m.role === 'string' ? m.role : 'custom',
+            allergies: Array.isArray(m.allergies) ? m.allergies.filter((x): x is string => typeof x === 'string') : [],
+            diets: Array.isArray(m.diets) ? m.diets.filter((x): x is string => typeof x === 'string') : [],
+            healthGoal: typeof m.healthGoal === 'string' ? m.healthGoal : 'balanced',
+            skinType: typeof m.skinType === 'string' ? m.skinType : 'normal',
+            cosmeticAllergies: Array.isArray(m.cosmeticAllergies)
+              ? m.cosmeticAllergies.filter((x): x is string => typeof x === 'string')
+              : [],
+          }));
+        sqliteDb.saveFamilyMembers(userId, validMembers);
+      }
+      sqliteDb.setSetting(userId, 'user_profile', profile);
+      res.json({ ok: true });
+    } catch (err) {
+      logServerError('PUT /api/profile', err);
+      res.status(500).json({ ok: false, message: 'Failed to save profile to SQLite.' });
+    }
+  });
+
+  // ---- SQLite REST API: Ingredient Library (public read, admin write) ----
+  app.get('/api/ingredients', (req: Request, res: Response) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : '';
+      const category = typeof req.query.category === 'string' ? req.query.category : 'all';
+      const safety = typeof req.query.safety === 'string' ? req.query.safety : 'all';
+      const verified = typeof req.query.verified === 'string' ? req.query.verified : 'all';
+      const limit = Number(req.query.limit || 60);
+      const offset = Number(req.query.offset || 0);
+      const result = sqliteDb.queryIngredients({ q, category, safety, verified, limit, offset });
+      const counts = sqliteDb.getIngredientCounts();
+      res.json({ ok: true, ...result, counts });
+    } catch (err) {
+      logServerError('GET /api/ingredients', err);
+      res.status(500).json({ ok: false, message: 'Failed to query ingredients.' });
+    }
+  });
+
+  // ---- Admin Bootstrap & RBAC Routes (strictly backend-checked) ----
+  app.get('/api/admin/bootstrap-status', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const hasAdmin = sqliteDb.countAdmins() > 0;
+      const isAdmin = req.authUser!.role === 'admin';
+      const requiresSetupCode = Boolean(configuredAdminSetupCode);
+      const envEmailLocked = Boolean(configuredAdminEmail);
+      const canClaim = !hasAdmin && !envEmailLocked;
+      res.json({
+        ok: true,
+        hasAdmin,
+        isAdmin,
+        canClaim,
+        requiresSetupCode,
+        envEmailLocked,
+      });
+    } catch (err) {
+      logServerError('GET /api/admin/bootstrap-status', err);
+      res.status(500).json({ ok: false, message: 'Failed to load admin status.' });
+    }
+  });
+
+  app.post('/api/admin/claim', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkAuthRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMIT',
+        message: 'Too many attempts. Please wait a few minutes and try again.',
+      });
+      return;
+    }
+
+    if (configuredAdminEmail) {
+      res.status(403).json({
+        ok: false,
+        code: 'ADMIN_ENV_MANAGED',
+        message: 'Admin access is managed by ADMIN_EMAIL in the server environment.',
+      });
+      return;
+    }
+
+    if (configuredAdminSetupCode) {
+      const provided = typeof req.body?.setupCode === 'string' ? req.body.setupCode.trim() : '';
+      if (!provided || !timingSafeEqualString(provided, configuredAdminSetupCode)) {
+        res.status(403).json({
+          ok: false,
+          code: 'INVALID_SETUP_CODE',
+          message: 'Invalid admin setup code.',
+        });
+        return;
+      }
+    }
+
+    try {
+      const result = sqliteDb.claimInitialAdmin(req.authUser!.id);
+      if (!result.ok) {
+        res.status(403).json({
+          ok: false,
+          code: result.code,
+          message: 'An admin account has already been configured.',
+        });
+        return;
+      }
+      res.json({ ok: true, user: result.user });
+    } catch (err) {
+      logServerError('POST /api/admin/claim', err);
+      res.status(500).json({ ok: false, message: 'Failed to claim admin access.' });
+    }
+  });
+
+  app.get('/api/admin/overview', requireAuth, requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      res.json({ ok: true, overview: sqliteDb.getAdminOverview() });
+    } catch (err) {
+      logServerError('GET /api/admin/overview', err);
+      res.status(500).json({ ok: false, message: 'Failed to load admin overview.' });
+    }
+  });
+
+  app.get('/api/admin/users', requireAuth, requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      res.json({ ok: true, users: sqliteDb.listUsersWithStats() });
+    } catch (err) {
+      logServerError('GET /api/admin/users', err);
+      res.status(500).json({ ok: false, message: 'Failed to load users.' });
+    }
+  });
+
+  app.patch('/api/admin/users/:id/role', requireAuth, requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const targetId = String(req.params.id || '').trim();
+    const role = req.body?.role;
+    if (!targetId || targetId.length > 120 || (role !== 'admin' && role !== 'user')) {
+      res.status(400).json({ ok: false, message: 'Valid user id and role (user or admin) are required.' });
+      return;
+    }
+    try {
+      const updated = sqliteDb.setUserRole(targetId, role);
+      if (!updated.ok) {
+        if (updated.code === 'NOT_FOUND') {
+          res.status(404).json({ ok: false, code: 'NOT_FOUND', message: 'User not found.' });
+          return;
+        }
+        res.status(409).json({
+          ok: false,
+          code: 'LAST_ADMIN',
+          message: 'Cannot remove admin role from the last admin account.',
+        });
+        return;
+      }
+      res.json({ ok: true, user: updated.user });
+    } catch (err) {
+      logServerError('PATCH /api/admin/users/:id/role', err);
+      res.status(500).json({ ok: false, message: 'Failed to update user role.' });
+    }
+  });
+
+  app.get('/api/admin/ingredients', requireAuth, requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : '';
+      const category = typeof req.query.category === 'string' ? req.query.category : 'all';
+      const safety = typeof req.query.safety === 'string' ? req.query.safety : 'all';
+      const verified = typeof req.query.verified === 'string' ? req.query.verified : 'all';
+      const limit = Number(req.query.limit || 50);
+      const offset = Number(req.query.offset || 0);
+      const result = sqliteDb.queryIngredients({ q, category, safety, verified, limit, offset });
+      const counts = sqliteDb.getIngredientCounts();
+      res.json({ ok: true, ...result, counts });
+    } catch (err) {
+      logServerError('GET /api/admin/ingredients', err);
+      res.status(500).json({ ok: false, message: 'Failed to load ingredients.' });
+    }
+  });
+
+  app.post('/api/admin/ingredients', requireAuth, requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const validated = validateIngredientPayload(req.body, true);
+    if (!validated.ok) {
+      res.status(400).json({ ok: false, message: validated.message });
+      return;
+    }
+    try {
+      const payload = validated.data as SqliteIngredientInput;
+      const id = createIngredientId(payload.category);
+      const created = sqliteDb.createIngredient(id, payload);
+      res.status(201).json({ ok: true, ingredient: created });
+    } catch (err) {
+      logServerError('POST /api/admin/ingredients', err);
+      res.status(500).json({ ok: false, message: 'Failed to create ingredient.' });
+    }
+  });
+
+  app.put('/api/admin/ingredients/:id', requireAuth, requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    if (!id || id.length > 120) {
+      res.status(400).json({ ok: false, message: 'Valid ingredient id required.' });
+      return;
+    }
+    const validated = validateIngredientPayload(req.body, false);
+    if (!validated.ok) {
+      res.status(400).json({ ok: false, message: validated.message });
+      return;
+    }
+    try {
+      const updated = sqliteDb.updateIngredient(id, validated.data);
+      if (!updated) {
+        res.status(404).json({ ok: false, message: 'Ingredient not found.' });
+        return;
+      }
+      res.json({ ok: true, ingredient: updated });
+    } catch (err) {
+      logServerError('PUT /api/admin/ingredients/:id', err);
+      res.status(500).json({ ok: false, message: 'Failed to update ingredient.' });
+    }
+  });
+
+  app.patch('/api/admin/ingredients/:id/verify', requireAuth, requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const { verified, source } = req.body ?? {};
+    if (!id || id.length > 120 || typeof verified !== 'boolean') {
+      res.status(400).json({ ok: false, message: 'Valid ingredient id and boolean verified flag are required.' });
+      return;
+    }
+    let cleanSource: string | undefined = undefined;
+    if (source !== undefined) {
+      const checked = sanitizeSourceField(source);
+      if (!checked.ok) {
+        res.status(400).json({ ok: false, message: checked.message });
+        return;
+      }
+      cleanSource = checked.value;
+    }
+    try {
+      const updated = sqliteDb.setIngredientVerified(id, verified, cleanSource);
+      if (!updated) {
+        res.status(404).json({ ok: false, message: 'Ingredient not found.' });
+        return;
+      }
+      res.json({ ok: true, ingredient: updated });
+    } catch (err) {
+      logServerError('PATCH /api/admin/ingredients/:id/verify', err);
+      res.status(500).json({ ok: false, message: 'Failed to update verification status.' });
+    }
+  });
+
+  app.delete('/api/admin/ingredients/:id', requireAuth, requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    if (!id || id.length > 120) {
+      res.status(400).json({ ok: false, message: 'Valid ingredient id required.' });
+      return;
+    }
+    try {
+      const deleted = sqliteDb.deleteIngredientById(id);
+      if (!deleted) {
+        res.status(404).json({ ok: false, message: 'Ingredient not found.' });
+        return;
+      }
+      res.json({ ok: true, id });
+    } catch (err) {
+      logServerError('DELETE /api/admin/ingredients/:id', err);
+      res.status(500).json({ ok: false, message: 'Failed to delete ingredient.' });
+    }
+  });
+
+  // ---- SQLite REST API: Claim Check History (strictly per-user) ----
+  app.get('/api/claim-checks', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const limit = Number(req.query.limit || 20);
+      res.json({ ok: true, items: sqliteDb.getRecentClaimChecks(req.authUser!.id, limit) });
+    } catch (err) {
+      logServerError('GET /api/claim-checks', err);
+      res.status(500).json({ ok: false, message: 'Failed to load claim checks.' });
+    }
+  });
+
+  app.post('/api/claim-checks', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const { category, claims, ingredientsText, results } = req.body ?? {};
+    if (!Array.isArray(claims) || typeof ingredientsText !== 'string' || !Array.isArray(results)) {
+      res.status(400).json({ ok: false, message: 'Invalid claim check payload.' });
+      return;
+    }
+    try {
+      sqliteDb.saveClaimCheck(req.authUser!.id, {
+        category: typeof category === 'string' ? category : 'food',
+        claims: claims.slice(0, 50).filter((c): c is string => typeof c === 'string'),
+        ingredientsText,
+        results: results.slice(0, 50),
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      logServerError('POST /api/claim-checks', err);
+      res.status(500).json({ ok: false, message: 'Failed to save claim check.' });
+    }
   });
 
   app.get('/api/gemini/status', async (_req: Request, res: Response) => {
@@ -473,12 +1225,16 @@ async function startServer() {
     if (!ai) {
       res.status(503).json({
         code: 'API_KEY_MISSING',
-        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in Secrets.',
+        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in your .env file.',
       });
       return;
     }
 
-    const { imageBase64, mimeType } = req.body ?? {};
+    const { imageBase64, mimeType, productCategory } = req.body ?? {};
+    const safeCategory =
+      productCategory === 'cosmetics' || productCategory === 'supplements'
+        ? productCategory
+        : 'food';
     if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
       res.status(400).json({ code: 'INVALID_INPUT', message: 'Image payload is required.' });
       return;
@@ -486,6 +1242,13 @@ async function startServer() {
 
     const safeMime =
       typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+
+    const categoryExtractInstruction =
+      safeCategory === 'cosmetics'
+        ? 'Extract the cosmetic / skincare / personal-care INCI label information from this image into strict JSON. '
+        : safeCategory === 'supplements'
+          ? 'Extract the dietary supplement label and supplement facts panel from this image into strict JSON. Preserve exact caffeine mg per serving, added sugar g per serving, sweeteners, and serving size verbatim inside ingredientsText/servingSize if visible. '
+          : 'Extract the packaged food label information from this image into strict JSON. ';
 
     try {
       const result = await generateStrictJsonWithRetry(
@@ -503,10 +1266,10 @@ async function startServer() {
                 },
                 {
                   text:
-                    'Extract the packaged food label information from this image into strict JSON. ' +
+                    categoryExtractInstruction +
                     'If the image is too blurry to read text reliably, set qualityIssue="blurry". ' +
-                    'If no food label / ingredient / nutrition text is present, set qualityIssue="no_text". ' +
-                    'Otherwise set qualityIssue="ok" and transcribe ingredientsText verbatim (preserving INS/E numbers), front-of-pack claims, nutrition facts (set nutrition.nutritionBasis to "per_100g" if values are per 100g/100ml or "per_serving" if per serving, and list any missing nutrient keys among ["energy","protein","carbs","sugar","fat","saturatedFat","fiber","sodium"] in nutrition.missingFields instead of inventing values), and any printed dates on the pack: ' +
+                    'If no label / ingredient / nutrition text is present, set qualityIssue="no_text". ' +
+                    'Otherwise set qualityIssue="ok" and transcribe ingredientsText verbatim (preserving INS/E/INCI names and codes), front-of-pack claims, nutrition facts (set nutrition.nutritionBasis to "per_100g" if values are per 100g/100ml or "per_serving" if per serving, and list any missing nutrient keys among ["energy","protein","carbs","sugar","fat","saturatedFat","fiber","sodium"] in nutrition.missingFields instead of inventing values), and any printed dates on the pack: ' +
                     'mfgDate (manufacture/packed date copied verbatim, e.g. "12/09/2026", "MFD 03/2026", "निर्माण दिनांक 15/08/2026", or "" if not visible), ' +
                     'expiryDate (expiry/use-by date copied verbatim, e.g. "EXP: DEC 2026", "BB 11/03/2027", "समाप्ती दिनांक ...", or "" if not visible), and ' +
                     'bestBeforeText (exact best-before duration phrase printed, e.g. "Best before 6 months from manufacture", or "" if not visible). NEVER invent or guess dates.' +
@@ -573,12 +1336,12 @@ async function startServer() {
     if (!ai) {
       res.status(503).json({
         code: 'API_KEY_MISSING',
-        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in Secrets.',
+        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in your .env file.',
       });
       return;
     }
 
-    const { imageBase64, mimeType, mode } = req.body ?? {};
+    const { imageBase64, mimeType, mode, productCategory } = req.body ?? {};
     if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
       res.status(400).json({ code: 'INVALID_INPUT', message: 'Image payload is required.' });
       return;
@@ -587,19 +1350,30 @@ async function startServer() {
     const safeMime =
       typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
     const isLive = mode === 'live';
+    const activeCat =
+      productCategory === 'cosmetics' || productCategory === 'supplements'
+        ? productCategory
+        : 'food';
+
+    const categoryLead =
+      activeCat === 'cosmetics'
+        ? 'Inspect this cosmetic / personal-care product camera frame (front label, INCI ingredients list, barcode, or unclear shot). Preserve exact INCI names (e.g., Aqua, Sodium Lauryl Sulfate, Parfum, Methylparaben, CI numbers) and fragrance allergen names. Do NOT invent nutrition facts (use 0).'
+        : activeCat === 'supplements'
+          ? 'Inspect this dietary supplement camera frame (front label, Supplement Facts panel, ingredients list, barcode, or unclear shot). Preserve exact per-serving values if visible (especially serving size, caffeine in mg, added sugars in g, protein, sweeteners like sucralose or stevia). Never invent missing amounts.'
+          : 'Inspect this packaged food camera frame (may show front brand/logo, back ingredient list, nutrition table, barcode, or unclear shot).';
 
     const prompt =
-      'Inspect this packaged food camera frame (may show front brand/logo, back ingredient list, nutrition table, barcode, or unclear shot). ' +
+      `${categoryLead} ` +
       'Handle English, Hindi (Devanagari), Marathi (Devanagari), curved/rotated wrappers, small text, glare, and multi-line lists carefully.\n' +
       'Return strict JSON with:\n' +
       '- side: EXACTLY one of "front", "back", "nutrition_table", "barcode_only", "unclear".\n' +
       '  Use "front" when brand/product packaging front is visible (even without ingredients).\n' +
       '  Use "back" when ingredient list text is visible.\n' +
-      '  Use "nutrition_table" when primarily a nutrition facts table is visible without full ingredients.\n' +
+      '  Use "nutrition_table" when primarily a nutrition or supplement facts table is visible without full ingredients.\n' +
       '  Use "barcode_only" when only a barcode is clearly legible.\n' +
-      '  Use "unclear" when blurry, dark, glared over, or no packaged food label is recognizable.\n' +
+      '  Use "unclear" when blurry, dark, glared over, or no product label is recognizable.\n' +
       '- productName, brand, variant (e.g. "Masala", "Classic"), category, packSize (e.g. "75 g", "250 ml"), barcodeNumber (digits only if visible, else ""), claims (front/pack claims array), language (detected text language like "en", "hi", "mr", or "mixed").\n' +
-      '- ingredientsText: verbatim transcribed ingredients (preserving INS/E numbers, original script, parenthetical details, and any "May contain..." / shared-facility allergen advisory lines). If side is "back" and part of the ingredient list is cut off at an edge, transcribe what is visible, set qualityIssue="partial", and explain clearly in missingPartHint (e.g. "Move the camera to the right to see the full list").\n' +
+      '- ingredientsText: verbatim transcribed ingredients (preserving INS/E/INCI/CI numbers, original script, parenthetical details, caffeine/added-sugar text if listed, and any "May contain..." / shared-facility allergen advisory lines). If side is "back" and part of the ingredient list is cut off at an edge, transcribe what is visible, set qualityIssue="partial", and explain clearly in missingPartHint.\n' +
       '- nutritionFacts: object with servingSize, energyKcal, proteinG, carbsG, sugarG, fatG, saturatedFatG, fiberG, sodiumMg (0 if not visible).\n' +
       '- mfgDate: printed manufacture/packed date copied EXACTLY as shown (supports DD/MM/YYYY, DD-MM-YY, MM/YYYY, "MFD 03/2026", Hindi/Marathi labels like "निर्माण दिनांक", "उत्पादन दिनांक", "पैकिंग दिनांक", Devanagari digits). Empty string "" if not visible — NEVER invent a date.\n' +
       '- expiryDate: printed expiry / use-by / BB date copied EXACTLY as shown (e.g. "EXP: DEC 2026", "BB 15/08/2027", "Use by ...", "समाप्ती दिनांक", "अंतिम मुदत"). Empty string "" if not visible — NEVER invent a date.\n' +
@@ -701,7 +1475,7 @@ async function startServer() {
     if (!ai) {
       res.status(503).json({
         code: 'API_KEY_MISSING',
-        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in Secrets.',
+        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in your .env file.',
       });
       return;
     }
@@ -732,7 +1506,7 @@ async function startServer() {
               `Otherwise set recognized=true and provide canonical productName, brand, category, servingSize, claims, comma-separated ingredientsText (with INS numbers if typical for the Indian/global formulation), and nutritionFacts.` +
               (attempt > 0 ? '\nReturn ONLY valid JSON.' : ''),
             config: {
-              ...(model === MODEL_NAME
+              ...(model === 'gemini-4-hydrogen'
                 ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
                 : {}),
               responseMimeType: 'application/json',
@@ -788,7 +1562,7 @@ async function startServer() {
     if (!ai) {
       res.status(503).json({
         code: 'API_KEY_MISSING',
-        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in Secrets.',
+        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in your .env file.',
       });
       return;
     }
@@ -803,7 +1577,14 @@ async function startServer() {
       language,
       fssaiMatches,
       batchOnly,
+      productCategory,
+      skinType,
+      cosmeticAllergies,
     } = req.body ?? {};
+    const safeCategory =
+      productCategory === 'cosmetics' || productCategory === 'supplements'
+        ? productCategory
+        : 'food';
     const itemsList = Array.isArray(ingredientItems)
       ? ingredientItems.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
       : [];
@@ -821,6 +1602,24 @@ async function startServer() {
             .join('\n')}`
         : `CRITICAL COMPLETENESS RULE: Analyze EVERY SINGLE ingredient present in the list without skipping or truncating any ingredient.`;
 
+    const categoryHeader =
+      safeCategory === 'cosmetics'
+        ? `Analyze this COSMETIC / SKINCARE product (INCI list) and return strict JSON.\n` +
+          `Focus on flagging parabens, sulfates (SLS/SLES), fragrance/parfum, EU Annex III fragrance allergens, formaldehyde releasers, drying alcohols, synthetic dyes, and skin-type compatibility.\n` +
+          `User skin type: ${skinType || 'normal'}. Cosmetic sensitivities: ${Array.isArray(cosmeticAllergies) && cosmeticAllergies.length ? cosmeticAllergies.join(', ') : 'none'}.\n`
+        : safeCategory === 'supplements'
+          ? `Analyze this DIETARY SUPPLEMENT product and return strict JSON.\n` +
+            `Highlight caffeine sources, added sugars, artificial sweeteners, plant sweeteners, synthetic dyes, and proteins/electrolytes.\n` +
+            `STRICT RULE: Provide informational label explanations ONLY — NO medical claims, diagnosis, treatment, or dosage advice.\n`
+          : `Analyze this packaged food product and return strict JSON.\n`;
+
+    const refLabel =
+      safeCategory === 'cosmetics'
+        ? 'Pre-matched cosmetic INCI local entries'
+        : safeCategory === 'supplements'
+          ? 'Pre-matched supplement local entries'
+          : 'Pre-matched FSSAI local entries';
+
     try {
       const result = await generateStrictJsonWithRetry(
         ai,
@@ -828,31 +1627,31 @@ async function startServer() {
           const response = await generateWithModelFallback(ai, (model) => ({
             model,
             contents:
-              `Analyze this packaged food product and return strict JSON.\n` +
+              categoryHeader +
               `Output language for summary, role, explanation, and whoShouldAvoid fields MUST be: ${targetLang}.\n` +
               `Product: ${productName || 'Packaged Product'} (${brand || 'Unknown'})\n` +
               `Claims: ${Array.isArray(claims) ? claims.join(', ') : 'None'}\n` +
               `Ingredients text: ${ingredientsText || itemsList.join(', ')}\n` +
               `${explicitBatchPrompt}\n` +
               `Nutrition: ${JSON.stringify(nutrition || {})}\n` +
-              `Pre-matched FSSAI local entries (respect these safety levels when applicable): ${JSON.stringify(
+              `${refLabel} (respect these safety levels when applicable): ${JSON.stringify(
                 fssaiMatches || []
               )}\n` +
               `For EVERY ingredient return:\n` +
-              `- name: display name (if label is Hindi/Marathi include Original + English, e.g. "मैदा (Refined Wheat Flour)")\n` +
+              `- name: display name (if label is Hindi/Marathi include Original + English)\n` +
               `- originalName: exact text from label\n` +
               `- englishName: standard English ingredient name\n` +
-              `- insNumber: optional INS/E code (e.g. "INS 319")\n` +
-              `- role: category such as "Preservative", "Artificial Colour", "Emulsifier", "Sweetener", "Flavour Enhancer", "Antioxidant", "Thickener", "Base Grain", "Oil / Fat", "Spice"\n` +
-              `- safetyLevel: MUST be exactly "safe", "caution", "harmful", or "unverified". CRITICAL: If an ingredient, code, or OCR fragment is unknown, ambiguous, obscured, missing an exact INS/E number, or cannot be verified confidently, set safetyLevel="unverified" and explain why in unverifiedReason — NEVER classify an unknown/unverified ingredient as "harmful" automatically.\n` +
+              `- insNumber: optional INS/E/INCI code\n` +
+              `- role: concise functional role\n` +
+              `- safetyLevel: MUST be exactly "safe", "caution", "harmful", or "unverified". CRITICAL: If an ingredient or code is unknown, proprietary, ambiguous, obscured, or cannot be verified confidently, set safetyLevel="unverified" and explain why in unverifiedReason — NEVER classify an unknown/unverified ingredient as "harmful" or dangerous.\n` +
               `- unverifiedReason: concise reason in ${targetLang} only when safetyLevel="unverified"\n` +
-              `- explanation: concise 1-line health/safety reason in ${targetLang}\n` +
-              `- whoShouldAvoid: array of affected groups in ${targetLang} (e.g. ["Kids", "Diabetics", "Soy allergic"], or [] if safe for general consumption)\n` +
-              `- sourceTag: regulatory reference tag when known such as "FSSAI", "WHO", "EFSA", or "FSSAI · WHO"\n` +
+              `- explanation: concise 1-line informational reason in ${targetLang}\n` +
+              `- whoShouldAvoid: array of affected groups in ${targetLang} (empty array if generally tolerated)\n` +
+              `- sourceTag: regulatory reference tag when known such as "FSSAI", "WHO", "EFSA", "EU SCCS", or "CIR"\n` +
               (batchOnly ? 'Keep top-level summary brief (1 sentence).' : 'Write a clear 2-sentence product summary.') +
               (attempt > 0 ? ' Return strictly valid JSON matching the schema.' : ''),
             config: {
-              ...(model === MODEL_NAME
+              ...(model === 'gemini-4-hydrogen'
                 ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
                 : {}),
               responseMimeType: 'application/json',
@@ -1209,7 +2008,11 @@ async function startServer() {
       return;
     }
 
-    const { products, language, profile } = req.body ?? {};
+    const { products, language, profile, productCategory } = req.body ?? {};
+    const safeCategory =
+      productCategory === 'cosmetics' || productCategory === 'supplements'
+        ? productCategory
+        : 'food';
     if (!Array.isArray(products) || products.length < 2) {
       res.status(400).json({ code: 'INVALID_INPUT', message: 'At least 2 products are required.' });
       return;
@@ -1217,8 +2020,15 @@ async function startServer() {
     const targetLang = languageName(typeof language === 'string' ? language : 'en');
     const profileNote =
       profile && typeof profile === 'object'
-        ? `User profile: ${JSON.stringify(profile)}. CRITICAL: Never recommend a product that conflicts with the user's selected allergies/diets, and tailor the recommendation to their health goal. `
+        ? `User profile: ${JSON.stringify(profile)}. CRITICAL: Never recommend a product that conflicts with the user's selected allergies/sensitivities or skin profile. `
         : '';
+
+    const compareTopic =
+      safeCategory === 'cosmetics'
+        ? 'Compare these COSMETIC products using parabens, sulfates, fragrance, common allergens, and skin-type cautions. '
+        : safeCategory === 'supplements'
+          ? 'Compare these SUPPLEMENT products using caffeine, added sugar, sweeteners, and transparency per serving. NO medical claims or dosage advice. '
+          : 'Compare these packaged food products using their per-100g nutrition, ingredients, and allergens. ';
 
     try {
       const result = await generateStrictJsonWithRetry(
@@ -1227,7 +2037,7 @@ async function startServer() {
           const response = await generateWithModelFallback(ai, (model) => ({
             model,
             contents:
-              `Compare these packaged food products using their per-100g nutrition, ingredients, and allergens. ` +
+              compareTopic +
               profileNote +
               `Give ONE concise, practical verdict in ${targetLang} (max 34 words) explaining the key difference and which option is better. Do not make medical claims; if key data is marked "not available on the pack", acknowledge it:\n` +
               JSON.stringify(products),
@@ -1264,7 +2074,7 @@ async function startServer() {
     if (!ai) {
       res.status(503).json({
         code: 'API_KEY_MISSING',
-        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in Secrets.',
+        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in your .env file.',
       });
       return;
     }
@@ -1287,12 +2097,14 @@ async function startServer() {
       : [];
 
     const systemInstruction =
-      `You are LabelSense AI, a concise packaged-food ingredient & nutrition assistant.\n` +
+      `You are LabelSense AI, a concise ingredient label assistant for Food, Cosmetics, and Supplements.\n` +
       `${langRule}\n` +
       `Keep every answer short (3 to 5 sentences max) and in simple, everyday words. Use clean markdown bullets only when listing alternatives or comparisons.\n` +
-      `If the user asks which ingredients require further checking (or unverified ingredients), inspect "unverifiedIngredients" (or ingredients with safetyLevel="unverified") in the JSON context, list each item and its reason (without claiming unverified items are harmful), or state clearly if all ingredients are verified.\n` +
+      `If the user asks which ingredients require further checking (or uncertain/unverified ingredients), inspect "unverifiedIngredients" (or ingredients with safetyLevel="unverified") in the JSON context, list each item neutrally as "uncertain" (NEVER claim unmatched items are dangerous/harmful), or state clearly if all ingredients are matched.\n` +
+      `For COSMETICS: highlight parabens, sulfates, fragrance/parfum, common allergens, and user skinType/cosmeticAllergies from userProfile.\n` +
+      `For SUPPLEMENTS: strictly informational label reading ONLY — NEVER give medical claims, diagnosis, treatment, or personal dosage advice.\n` +
       `For any health, medical, kids, pregnancy, or disease-related question (like diabetes or allergies), include a brief note that this is informational guidance, not medical advice.\n` +
-      `If the user asks about topics unrelated to food, nutrition, packaged products, FSSAI additives, or allergies, politely decline and invite them to ask about food labels or ingredients instead.\n` +
+      `If the user asks about topics unrelated to food, cosmetics, supplements, ingredients, or product labels, politely decline and invite them to ask about product labels or ingredients instead.\n` +
       `Structured App Context (JSON):\n${contextJson}`;
 
     const contents = [
@@ -1456,15 +2268,27 @@ async function startServer() {
     }
 
     const selectedLanguage = plainLanguageLabel(langCode);
+    const spokenCategory =
+      req.body?.productCategory === 'cosmetics' || req.body?.productCategory === 'supplements'
+        ? req.body.productCategory
+        : 'food';
+    const categorySpokenNote =
+      spokenCategory === 'cosmetics'
+        ? 'Focus on parabens, sulfates, fragrance, common allergens, and skin-type gentleness. Mention it is informational and not dermatological advice.\n'
+        : spokenCategory === 'supplements'
+          ? 'Focus on caffeine, added sugar, sweeteners, and missing pack values. STRICTLY NO medical claims or dosage advice — state clearly it is informational only.\n'
+          : 'Focus on additives, sugar, sodium, and allergen differences.\n';
     const promptText =
       summaryMode === 'compare'
-        ? `Reply in ${selectedLanguage}. Use natural, simple ${selectedLanguage} in the proper script (Devanagari for Hindi and Marathi). Keep food and ingredient names understandable.\n` +
+        ? `Reply in ${selectedLanguage}. Use natural, simple ${selectedLanguage} in the proper script (Devanagari for Hindi and Marathi). Keep product and ingredient names understandable.\n` +
           `Write a warm, conversational spoken audio summary in ${targetLang} (4 to 5 complete sentences, no markdown bullets, no emojis, natural punctuation for speech synthesis).\n` +
-          `Explain which packaged product is healthier, compare key concerns (additives, sugar, sodium), mention allergen differences, and give a clear everyday recommendation.\n` +
+          categorySpokenNote +
+          `Explain which product scores better on label transparency and key differences.\n` +
           `Products JSON: ${JSON.stringify(products)}`
-        : `Reply in ${selectedLanguage}. Use natural, simple ${selectedLanguage} in the proper script (Devanagari for Hindi and Marathi). Keep food and ingredient names understandable.\n` +
+        : `Reply in ${selectedLanguage}. Use natural, simple ${selectedLanguage} in the proper script (Devanagari for Hindi and Marathi). Keep product and ingredient names understandable.\n` +
           `Write a warm, conversational spoken audio summary in ${targetLang} (4 to 5 complete sentences, no markdown bullets, no emojis, natural punctuation for speech synthesis).\n` +
-          `Cover: (1) product name and its ${typeof score === 'number' ? score : product?.healthScore ?? 0}/100 health score, (2) main ingredient or sugar/sodium concerns, (3) personalized allergen/diet warnings (${JSON.stringify(allergens || [])}), and (4) a practical takeaway recommendation.\n` +
+          categorySpokenNote +
+          `Cover: (1) product name and its ${typeof score === 'number' ? score : product?.healthScore ?? 0}/100 score, (2) main ingredient highlights, (3) personalized warnings (${JSON.stringify(allergens || [])}), and (4) a practical takeaway.\n` +
           `Product JSON: ${JSON.stringify(product)}`;
 
     try {
@@ -1585,7 +2409,7 @@ async function startServer() {
     if (!ai) {
       res.status(503).json({
         code: 'API_KEY_MISSING',
-        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in Secrets.',
+        message: 'Gemini API key is not configured on the server. Set GEMINI_API_KEY in your .env file.',
       });
       return;
     }
@@ -1612,12 +2436,13 @@ async function startServer() {
     };
 
     const systemInstruction =
-      `You are LabelSense AI, a helpful, evidence-aware Indian packaged-food, nutrition, and FSSAI ingredient assistant.\n` +
+      `You are LabelSense AI, a helpful, evidence-aware assistant for Food, Cosmetics, and Supplements ingredient labels.\n` +
       `${langRule}\n` +
-      `FORMATTING RULE: Use clear, friendly everyday language with clean Markdown formatting—short headings (##/###), bold highlights, bullet lists, and Markdown pipe tables (| Column | Column |) whenever comparing snacks, nutrients, or swaps.\n` +
-      `UNVERIFIED CHECK RULE: If the user asks which ingredients require further checking, inspect attachedProduct.unverifiedIngredients (or ingredients with safetyLevel="unverified") in JSON, list each ingredient and its reason neutrally, or confirm if every ingredient was matched and verified.\n` +
-      `SCOPE RULE: Stay strictly within food, packaged products, nutrition, Indian snacks, FSSAI INS codes, allergens, diets, and wellness. If asked about unrelated topics (coding, politics, finance, homework, etc.), politely decline and invite a food/nutrition question instead.\n` +
-      `SAFETY RULE: State briefly that guidance is informational and not medical advice, and recommend consulting a doctor or registered dietitian when questions involve medical conditions, diabetes, allergies, pregnancy, or children.\n` +
+      `FORMATTING RULE: Use clear, friendly everyday language with clean Markdown formatting—short headings (##/###), bold highlights, bullet lists, and Markdown pipe tables (| Column | Column |) whenever comparing products or ingredients.\n` +
+      `UNVERIFIED CHECK RULE: If the user asks which ingredients require further checking, inspect attachedProduct.unverifiedIngredients (or ingredients with safetyLevel="unverified") in JSON, list each ingredient neutrally as "uncertain" (NEVER call unmatched items dangerous/harmful), or confirm if every ingredient was matched.\n` +
+      `CATEGORY RULES: For Cosmetics, consider parabens, sulfates, fragrance, common allergens, and userProfile.skinType / cosmeticAllergies. For Supplements, provide informational label explanations ONLY — NO medical claims, diagnosis, or dosage advice.\n` +
+      `SCOPE RULE: Stay strictly within food, cosmetics, supplements, ingredients, FSSAI/INCI codes, allergens, diets, and label transparency. If asked about unrelated topics (coding, politics, finance, homework, etc.), politely decline and invite a label/ingredient question instead.\n` +
+      `SAFETY RULE: State briefly that guidance is informational and not medical/dermatological advice, and recommend consulting a qualified professional when questions involve medical conditions, dosages, allergies, pregnancy, or children.\n` +
       `Optional App Context (JSON):\n${JSON.stringify(contextPayload)}`;
 
     const contents = [
@@ -2119,9 +2944,25 @@ async function startServer() {
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
+    const indexHtml = path.join(distDir, 'index.html');
+    if (!fs.existsSync(indexHtml)) {
+      console.warn(
+        '[LabelSense] Warning: dist/index.html not found. Run "npm run build" before starting in production mode.'
+      );
+    }
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ ok: false, message: 'API route not found.' });
+        return;
+      }
+      if (!fs.existsSync(indexHtml)) {
+        res
+          .status(503)
+          .send('Frontend build missing. Run "npm run build" and restart the server.');
+        return;
+      }
+      res.sendFile(indexHtml);
     });
   } else {
     const vite = await createViteServer({
@@ -2139,6 +2980,14 @@ async function startServer() {
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`LabelSense server listening on http://localhost:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`[LabelSense] Received ${signal}, shutting down cleanly...`);
+    httpServer.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

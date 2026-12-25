@@ -2,13 +2,13 @@ import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ChatAssistant } from './components/ChatAssistant';
-import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { OnboardingTour } from './components/OnboardingTour';
 import { ResultSkeleton } from './components/Skeletons';
 import { Toaster, TooltipProvider } from './components/ui';
 import { AssistantProvider } from './context/AssistantContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { useAccessibility } from './hooks/useAccessibility';
 import { useProfile } from './hooks/useProfile';
 import { useScanHistory } from './hooks/useScanHistory';
@@ -56,16 +56,53 @@ const PrivacyPage = lazy(() =>
 const NotFoundPage = lazy(() =>
   import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 );
+const AiNutritionPage = lazy(() =>
+  import('./pages/AiNutritionPage').then((m) => ({ default: m.AiNutritionPage }))
+);
+const RecommendationsPage = lazy(() =>
+  import('./pages/RecommendationsPage').then((m) => ({ default: m.RecommendationsPage }))
+);
+const IngredientLibraryPage = lazy(() =>
+  import('./pages/IngredientLibraryPage').then((m) => ({ default: m.IngredientLibraryPage }))
+);
+const MyShelfPage = lazy(() =>
+  import('./pages/MyShelfPage').then((m) => ({ default: m.MyShelfPage }))
+);
+const ClaimCheckerPage = lazy(() =>
+  import('./pages/ClaimCheckerPage').then((m) => ({ default: m.ClaimCheckerPage }))
+);
+const FamilyProfilesPage = lazy(() =>
+  import('./pages/FamilyProfilesPage').then((m) => ({ default: m.FamilyProfilesPage }))
+);
+const ShareReportsPage = lazy(() =>
+  import('./pages/ShareReportsPage').then((m) => ({ default: m.ShareReportsPage }))
+);
+const AuthPage = lazy(() =>
+  import('./pages/AuthPage').then((m) => ({ default: m.AuthPage }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
 
 const ROUTE_TITLES: Record<string, string> = {
-  '/': 'LabelSense — Packaged Food & FSSAI Ingredient Analysis',
-  '/scan': 'Scan Food Label | LabelSense',
-  '/ask': 'Ask LabelSense AI | Food & Nutrition Chatbot',
+  '/': 'LabelSense — Food, Cosmetics & Supplements Ingredient Analysis',
+  '/login': 'Log In | LabelSense',
+  '/signup': 'Create Account | LabelSense',
+  '/admin': 'Admin Dashboard | LabelSense',
+  '/scan': 'Scan Label | LabelSense',
+  '/ask': 'Ask LabelSense AI | Ingredient Assistant',
   '/compare': 'Compare Products | LabelSense',
   '/history': 'Scan History | LabelSense',
-  '/dashboard': 'Nutrition & FSSAI Dashboard | LabelSense',
+  '/dashboard': 'Analytics Dashboard | LabelSense',
   '/profile': 'Allergy & Diet Profile | LabelSense',
   '/settings': 'App Settings & Demo Mode | LabelSense',
+  '/ai-nutrition': 'AI Nutrition | LabelSense',
+  '/recommendations': 'Recommendations | LabelSense',
+  '/ingredients': 'Ingredient Library | LabelSense',
+  '/shelf': 'My Shelf | LabelSense',
+  '/claim-checker': 'Claim Checker | LabelSense',
+  '/family': 'Family Profiles | LabelSense',
+  '/share': 'Share Reports | LabelSense',
   '/about': 'About LabelSense',
   '/contact': 'Contact Us | LabelSense',
   '/faq': 'FAQ | LabelSense',
@@ -87,17 +124,23 @@ function RouteEffects() {
 
 function AppRoutes() {
   const location = useLocation();
+  const { user } = useAuth();
+  const authUserId = user?.id ?? null;
   const {
     profile,
     familyMembers,
     activeMember,
     selectFamilyMember,
     addFamilyMember,
+    updateFamilyMember,
+    deleteFamilyMember,
     toggleAllergy,
     toggleDiet,
     setHealthGoal,
+    setSkinType,
+    toggleCosmeticAllergy,
     resetProfile,
-  } = useProfile();
+  } = useProfile(authUserId);
   const {
     history,
     addScan,
@@ -107,23 +150,11 @@ function AppRoutes() {
     loadDemoSuite,
     updateScanImage,
     updateScanDates,
-  } = useScanHistory();
+  } = useScanHistory(authUserId);
   const { theme, toggleTheme } = useTheme();
   const { largeText, highContrast, toggleLargeText, toggleHighContrast } = useAccessibility();
 
   const [tourOpen, setTourOpen] = useState(false);
-  const [commandOpen, setCommandOpen] = useState(false);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   const handleCloseTour = () => {
     if (typeof window !== 'undefined') {
@@ -139,7 +170,6 @@ function AppRoutes() {
       <Layout
         theme={theme}
         onToggleTheme={toggleTheme}
-        onOpenCommandPalette={() => setCommandOpen(true)}
       >
         <RouteEffects />
         <Suspense fallback={<ResultSkeleton />}>
@@ -153,12 +183,17 @@ function AppRoutes() {
             >
               <Routes location={location}>
                 <Route path="/" element={<LandingPage />} />
+                <Route path="/login" element={<AuthPage initialMode="login" />} />
+                <Route path="/signup" element={<AuthPage initialMode="signup" />} />
+                <Route path="/admin" element={<AdminDashboardPage />} />
                 <Route
                   path="/scan"
                   element={
                     <ScanPage
                       onScanComplete={addScan}
                       defaultHealthGoal={profile.healthGoal || 'balanced'}
+                      skinType={profile.skinType}
+                      cosmeticAllergies={profile.cosmeticAllergies}
                       onLoadDemoSuite={loadDemoSuite}
                     />
                   }
@@ -176,6 +211,7 @@ function AppRoutes() {
                       onSetHealthGoal={setHealthGoal}
                       onUpdateScanImage={updateScanImage}
                       onUpdateScanDates={updateScanDates}
+                      onToggleFavorite={toggleFavorite}
                     />
                   }
                 />
@@ -191,6 +227,7 @@ function AppRoutes() {
                       onSetHealthGoal={setHealthGoal}
                       onUpdateScanImage={updateScanImage}
                       onUpdateScanDates={updateScanDates}
+                      onToggleFavorite={toggleFavorite}
                     />
                   }
                 />
@@ -226,6 +263,8 @@ function AppRoutes() {
                       onToggleAllergy={toggleAllergy}
                       onToggleDiet={toggleDiet}
                       onSetHealthGoal={setHealthGoal}
+                      onSetSkinType={setSkinType}
+                      onToggleCosmeticAllergy={toggleCosmeticAllergy}
                       onReset={resetProfile}
                     />
                   }
@@ -247,6 +286,46 @@ function AppRoutes() {
                     />
                   }
                 />
+                <Route
+                  path="/ai-nutrition"
+                  element={<AiNutritionPage history={history} />}
+                />
+                <Route
+                  path="/recommendations"
+                  element={<RecommendationsPage history={history} profile={profile} />}
+                />
+                <Route path="/ingredients" element={<IngredientLibraryPage />} />
+                <Route
+                  path="/shelf"
+                  element={
+                    <MyShelfPage history={history} onToggleFavorite={toggleFavorite} />
+                  }
+                />
+                <Route path="/claim-checker" element={<ClaimCheckerPage />} />
+                <Route
+                  path="/family"
+                  element={
+                    <FamilyProfilesPage
+                      familyMembers={familyMembers}
+                      activeMemberId={activeMember.id}
+                      history={history}
+                      onSelectFamilyMember={selectFamilyMember}
+                      onAddFamilyMember={addFamilyMember}
+                      onUpdateFamilyMember={updateFamilyMember}
+                      onDeleteFamilyMember={deleteFamilyMember}
+                    />
+                  }
+                />
+                <Route
+                  path="/share"
+                  element={
+                    <ShareReportsPage
+                      history={history}
+                      profile={profile}
+                      familyMembers={familyMembers}
+                    />
+                  }
+                />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/contact" element={<ContactPage />} />
                 <Route path="/faq" element={<FaqPage />} />
@@ -258,17 +337,6 @@ function AppRoutes() {
         </Suspense>
 
         {!hideFloatingChat && <ChatAssistant history={history} profile={profile} />}
-
-        <CommandPalette
-          open={commandOpen}
-          onOpenChange={setCommandOpen}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          largeText={largeText}
-          onToggleLargeText={toggleLargeText}
-          highContrast={highContrast}
-          onToggleHighContrast={toggleHighContrast}
-        />
 
         <OnboardingTour
           open={tourOpen}
@@ -286,9 +354,11 @@ export default function App() {
     <ErrorBoundary>
       <MotionConfig reducedMotion="user">
         <BrowserRouter>
-          <AssistantProvider>
-            <AppRoutes />
-          </AssistantProvider>
+          <AuthProvider>
+            <AssistantProvider>
+              <AppRoutes />
+            </AssistantProvider>
+          </AuthProvider>
         </BrowserRouter>
       </MotionConfig>
     </ErrorBoundary>

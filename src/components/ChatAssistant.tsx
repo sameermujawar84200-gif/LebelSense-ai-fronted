@@ -249,7 +249,18 @@ export function ChatAssistant({ history, profile }: ChatAssistantProps) {
         },
       });
 
-      const completedText = finalText || accumulated;
+      const completedText = (finalText || accumulated).trim();
+      if (!completedText) {
+        setLastFailedPrompt(trimmed);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, text: t('qaErrors.chatEmptyResponse'), isError: true }
+              : m
+          )
+        );
+        return;
+      }
       setMessages((prev) => {
         const updated = prev.map((m) =>
           m.id === assistantId ? { ...m, text: completedText } : m
@@ -270,7 +281,7 @@ export function ChatAssistant({ history, profile }: ChatAssistantProps) {
         const message =
           err instanceof GeminiServiceError
             ? err.message
-            : 'Unable to reach the AI assistant right now. Please try again.';
+            : t('qaErrors.chatUnavailable');
         setLastFailedPrompt(trimmed);
         setMessages((prev) =>
           prev.map((m) =>
@@ -297,7 +308,7 @@ export function ChatAssistant({ history, profile }: ChatAssistantProps) {
           onClick={() => setOpen(true)}
           aria-label={t('chat.fabLabel')}
           data-testid="chat-assistant-fab"
-          className="bg-gradient-brand fixed bottom-20 right-4 z-40 inline-flex h-11 cursor-pointer items-center gap-2 rounded-full px-4 text-white shadow-[var(--shadow-glow-primary)] transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:bottom-5 md:right-5"
+          className="bg-gradient-brand fixed bottom-5 right-5 z-40 hidden h-11 cursor-pointer items-center gap-2 rounded-full px-4 text-white shadow-[var(--shadow-glow-primary)] transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:inline-flex"
         >
           <MessageSquareText className="h-4 w-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
           <span className="text-xs font-semibold sm:hidden">{t('nav.ask')}</span>
@@ -313,7 +324,7 @@ export function ChatAssistant({ history, profile }: ChatAssistantProps) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={handleClose}
-            className="fixed inset-0 z-50 flex items-end justify-end bg-slate-950/55 sm:pointer-events-none sm:bg-transparent"
+            className="fixed inset-0 z-50 flex items-end justify-end bg-[#2B2623]/45 sm:pointer-events-none sm:bg-transparent"
           >
             <motion.section
               role="dialog"

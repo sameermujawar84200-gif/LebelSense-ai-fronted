@@ -19,12 +19,14 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { BarcodeScanner } from '../components/BarcodeScanner';
 import { CameraCapture } from '../components/CameraCapture';
+import { CategoryBadge, CategoryTabs } from '../components/CategoryTabs';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { ImageDropzone } from '../components/ImageDropzone';
 import { ProductImage } from '../components/ProductImage';
 import { ResultSkeleton } from '../components/Skeletons';
 import { Badge, Button, Card, Input, Modal, Textarea } from '../components/ui';
 import { VoiceMicButton, VoiceStatusBanner } from '../components/VoiceMicControl';
+import { getDemoProductsByCategory } from '../data/categoryMockProducts';
 import { MOCK_PRODUCTS } from '../data/mockProducts';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import {
@@ -38,6 +40,7 @@ import {
 } from '../services/gemini';
 import {
   CaptureFrameItem,
+  CosmeticAllergyKey,
   ExtractedLabelData,
   FrontResolveResult,
   HealthGoalMode,
@@ -45,10 +48,17 @@ import {
   OffSearchCandidate,
   PackSide,
   ProductAnalysis,
+  ProductCategory,
+  SkinTypeKey,
   SupportedLanguage,
   VisionFrameDetection,
 } from '../types/ingredient';
-import { CompressedImageResult, compressImageToJpeg } from '../utils/imageCompression';
+import {
+  CompressedImageResult,
+  compressImageToJpeg,
+  getImageErrorTranslationKey,
+  ImageUploadError,
+} from '../utils/imageCompression';
 import { preprocessLabelImage } from '../utils/imagePreprocessing';
 import { mergeCapturedFrames } from '../utils/scanSession';
 import { extractBarcodeDigits, filterScanQuickSearch } from '../utils/voiceLogic';
@@ -56,17 +66,31 @@ import { extractBarcodeDigits, filterScanQuickSearch } from '../utils/voiceLogic
 interface ScanPageProps {
   onScanComplete: (result: ProductAnalysis) => void;
   defaultHealthGoal: HealthGoalMode;
+  skinType?: SkinTypeKey;
+  cosmeticAllergies?: CosmeticAllergyKey[];
   onLoadDemoSuite?: () => void;
 }
 
 type ProcessingStep = 'detecting' | 'reading' | 'fssai' | 'scoring';
 
-export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }: ScanPageProps) {
+export function ScanPage({
+  onScanComplete,
+  defaultHealthGoal,
+  skinType,
+  cosmeticAllergies,
+  onLoadDemoSuite,
+}: ScanPageProps) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const lang = (i18n.language?.slice(0, 2) || 'en') as SupportedLanguage;
 
+  const initialCategoryParam = searchParams.get('category');
+  const [productCategory, setProductCategory] = useState<ProductCategory>(
+    initialCategoryParam === 'cosmetics' || initialCategoryParam === 'supplements'
+      ? initialCategoryParam
+      : 'food'
+  );
   const initialModeParam = searchParams.get('mode');
   const [mode, setMode] = useState<'upload' | 'camera' | 'barcode'>(
     initialModeParam === 'camera' || initialModeParam === 'barcode' ? initialModeParam : 'upload'
@@ -123,9 +147,14 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
     },
   });
 
+  const categoryDemoProducts = useMemo(
+    () => getDemoProductsByCategory(productCategory, MOCK_PRODUCTS),
+    [productCategory]
+  );
+
   const filteredDemoProducts = useMemo(
-    () => filterScanQuickSearch(MOCK_PRODUCTS, quickSearch),
-    [quickSearch]
+    () => filterScanQuickSearch(categoryDemoProducts, quickSearch),
+    [categoryDemoProducts, quickSearch]
   );
   const quickSearchBarcodeDigits = useMemo(
     () => extractBarcodeDigits(quickSearch),
@@ -159,7 +188,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
       setStage('input');
       setErrorState({
         code: 'PRODUCT_NOT_FOUND',
-        message: 'Could not identify ingredients from the front cover alone.',
+        message: t('qaErrors.frontNotRecognized'),
       });
       return;
     }
@@ -213,7 +242,8 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
       const enhancedDet = await detectCameraFrame(
         bundle.enhanced.base64,
         bundle.enhanced.mimeType,
-        'capture'
+        'capture',
+        productCategory
       );
       if (!needsRetry(enhancedDet)) {
         return {
@@ -228,7 +258,8 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
         const origDet = await detectCameraFrame(
           bundle.originalResized.base64,
           bundle.originalResized.mimeType,
-          'capture'
+          'capture',
+          productCategory
         );
         const origBetter =
           origDet.ingredientsText.trim().length > enhancedDet.ingredientsText.trim().length ||
@@ -252,7 +283,8 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
         const origDet = await detectCameraFrame(
           bundle.originalResized.base64,
           bundle.originalResized.mimeType,
-          'capture'
+          'capture',
+          productCategory
         );
         return {
           detection: origDet,
@@ -379,10 +411,15 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
           message: err.message,
           retryAction: () => void processCapturedImages(sources),
         });
+      } else if (err instanceof ImageUploadError) {
+        setErrorState({
+          code: 'NO_TEXT_FOUND',
+          message: t(getImageErrorTranslationKey(err.code)),
+        });
       } else {
         setErrorState({
           code: 'API_ERROR',
-          message: 'Could not process image. Please inspect camera lighting and retry.',
+          message: t('qaErrors.processFailed'),
           retryAction: () => void processCapturedImages(sources),
         });
       }
@@ -463,10 +500,15 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
       console.error('[LabelSense Camera] Frame capture failed:', err);
       if (err instanceof GeminiServiceError) {
         setErrorState({ code: err.code, message: err.message });
+      } else if (err instanceof ImageUploadError) {
+        setErrorState({
+          code: 'NO_TEXT_FOUND',
+          message: t(getImageErrorTranslationKey(err.code)),
+        });
       } else {
         setErrorState({
           code: 'API_ERROR',
-          message: 'Failed to analyze camera frame.',
+          message: t('qaErrors.processFailed'),
         });
       }
     }
@@ -515,7 +557,8 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
       } else {
         setErrorState({
           code: 'PRODUCT_NOT_FOUND',
-          message: 'Product could not be recognized from captured frames.',
+          message: t('qaErrors.frontNotRecognized'),
+          retryAction: () => void handleDoneAnalyzeSession(),
         });
       }
     }
@@ -553,7 +596,13 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
         setErrorState({
           code: err.code,
           message: err.message,
-          retryAction: () => handleBarcodeDetected(code),
+          retryAction: () => void handleBarcodeDetected(code),
+        });
+      } else {
+        setErrorState({
+          code: 'API_ERROR',
+          message: t('qaErrors.barcodeLookupFailed'),
+          retryAction: () => void handleBarcodeDetected(code),
         });
       }
     } finally {
@@ -577,7 +626,15 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
     } catch (err) {
       console.error('[LabelSense Search] Name search failed:', err);
       if (err instanceof GeminiServiceError) {
-        setErrorState({ code: err.code, message: err.message });
+        setErrorState({
+          code: err.code,
+          message: err.code === 'OFFLINE' ? t('qaErrors.searchOfflineFailed') : err.message,
+        });
+      } else {
+        setErrorState({
+          code: 'API_ERROR',
+          message: t('qaErrors.searchFailed'),
+        });
       }
     } finally {
       setIsSearchingByName(false);
@@ -629,10 +686,22 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
     if (!ing) return;
     setErrorState(null);
     const manualExtracted: ExtractedLabelData = {
-      productName: manualProductName.trim() || 'Manual Food Product',
+      productName:
+        manualProductName.trim() ||
+        (productCategory === 'cosmetics'
+          ? 'Manual Cosmetic Product'
+          : productCategory === 'supplements'
+            ? 'Manual Supplement Product'
+            : 'Manual Food Product'),
       brand: 'Custom Entry',
-      category: 'Packaged Food',
-      servingSize: '100 g',
+      category:
+        productCategory === 'cosmetics'
+          ? 'Skincare & Personal Care'
+          : productCategory === 'supplements'
+            ? 'Dietary Supplement'
+            : 'Packaged Food',
+      productCategory,
+      servingSize: productCategory === 'supplements' ? '1 serving' : '100 g',
       claims: [],
       ingredientsText: ing,
       qualityIssue: 'ok',
@@ -663,9 +732,17 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
       const compressed = await compressImageToJpeg(source, 640, 0.8);
       setPreviewUrl(compressed.previewDataUrl);
       setPreviewImageSource('user-upload');
+      setErrorState(null);
       setReviewCameraOpen(false);
-    } catch {
+    } catch (err) {
       setReviewCameraOpen(false);
+      setErrorState({
+        code: 'NO_TEXT_FOUND',
+        message:
+          err instanceof ImageUploadError
+            ? t(getImageErrorTranslationKey(err.code))
+            : t('qaErrors.replacePhotoFailed'),
+      });
     }
   };
 
@@ -696,6 +773,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
         brand: target.brand,
         variant: target.variant,
         category: target.category,
+        productCategory: target.productCategory ?? productCategory,
         servingSize: target.servingSize,
         quantity: target.quantity,
         claims,
@@ -703,6 +781,10 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
         nutrition: target.nutrition,
         language: lang,
         healthGoal: defaultHealthGoal,
+        skinType,
+        cosmeticAllergies,
+        supplementCaffeineMg: target.supplementCaffeineMg,
+        supplementAddedSugarG: target.supplementAddedSugarG,
         previewImageUrl: previewUrl ?? undefined,
         imageSource: previewImageSource,
         barcode: activeBarcode,
@@ -747,7 +829,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
       } else {
         setErrorState({
           code: 'API_ERROR',
-          message: 'Ingredient analysis failed. Please inspect connection and retry.',
+          message: t('qaErrors.analyzeFailed'),
           retryAction: () => void handleRunAnalysis(target),
         });
       }
@@ -763,10 +845,13 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
     setActiveFssaiLicense(product.fssaiLicense);
     setActiveAnalysisSource('sample-demo');
     setIsEstimatedFromFront(false);
+    const nextCategory = product.productCategory ?? productCategory;
+    setProductCategory(nextCategory);
     setExtracted({
       productName: product.name,
       brand: product.brand,
       category: product.category,
+      productCategory: nextCategory,
       servingSize: product.servingSize,
       quantity: product.quantity,
       claims: product.claims || [],
@@ -779,6 +864,8 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
       mfgDate: product.mfgDate,
       expiryDate: product.expiryDate,
       bestBeforeText: product.bestBeforeText,
+      supplementCaffeineMg: product.supplementFacts?.caffeineMgPerServing ?? null,
+      supplementAddedSugarG: product.supplementFacts?.addedSugarGPerServing ?? null,
       nutrition: {
         energyKcal: product.nutrition.find((n) => n.key === 'energy')?.value ?? 0,
         proteinG: product.nutrition.find((n) => n.key === 'protein')?.value ?? 0,
@@ -827,6 +914,9 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
 
               <div className="min-w-0 flex-1 space-y-3">
                 <div>
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                    <CategoryBadge category={productCategory} />
+                  </div>
                   <p className="font-display text-lg font-bold text-foreground">
                     {stage === 'extracting' ? t('scan.extractingTitle') : t('scan.analyzingTitle')}
                   </p>
@@ -845,7 +935,13 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
                     [
                       { key: 'detecting', label: t('smartScan.stepDetecting') },
                       { key: 'reading', label: t('smartScan.stepReading') },
-                      { key: 'fssai', label: t('smartScan.stepFssai') },
+                      {
+                        key: 'fssai',
+                        label: t(
+                          `categories.scoringRules.${productCategory}.stepDb`,
+                          t('smartScan.stepFssai')
+                        ),
+                      },
                       { key: 'scoring', label: t('smartScan.stepScoring') },
                     ] as const
                   ).map((step, idx) => {
@@ -919,6 +1015,39 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
         <p className="mt-2.5 text-base leading-relaxed text-muted-foreground">
           {t('scan.subtitle')}
         </p>
+        <div className="mt-5 flex justify-center">
+          <CategoryTabs
+            value={productCategory}
+            onChange={(val) => {
+              if (val === 'all') return;
+              setProductCategory(val);
+              setQuickSearch('');
+            }}
+          />
+        </div>
+        <div
+          data-testid="scan-scoring-rules-preview"
+          className="mt-4 rounded-2xl border border-border bg-card/75 px-4 py-3 text-left"
+        >
+          <p className="text-[11px] font-semibold text-foreground">
+            {t(`categories.scoringRules.${productCategory}.formula`)}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {(
+              (t(`categories.scoringRules.${productCategory}.rules`, {
+                returnObjects: true,
+                defaultValue: [],
+              }) as string[]) || []
+            ).map((rule) => (
+              <span
+                key={rule}
+                className="rounded-full border border-border bg-muted/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+              >
+                {rule}
+              </span>
+            ))}
+          </div>
+        </div>
       </div>
 
       {errorState && (
@@ -959,9 +1088,9 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
       {stage === 'confirmFront' && extracted && frontResolution && (
         <Card
           data-testid="front-confirm-card"
-          className="space-y-5 border-emerald-200/90 p-6 dark:border-emerald-900/60"
+          className="space-y-5 border-[#F2DFCE] p-6 dark:border-border"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-border">
             <div>
               <h2 className="font-display text-xl font-bold text-foreground dark:text-slate-100">
                 {t('smartScan.confirmTitle')}
@@ -997,7 +1126,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
               imageSource={previewImageSource}
               loading="eager"
               zoomable
-              className="h-28 w-28 shrink-0 rounded-2xl border border-slate-200 dark:border-slate-800 sm:h-32 sm:w-32"
+              className="h-28 w-28 shrink-0 rounded-2xl border border-slate-200 dark:border-border sm:h-32 sm:w-32"
             />
             <div className="min-w-0 flex-1 space-y-1.5">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -1078,8 +1207,8 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
 
       {/* Review & Edit Extracted Text Before Analysis */}
       {stage === 'review' && extracted && (
-        <Card className="space-y-5 border-emerald-200/90 p-6 dark:border-emerald-900/60">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+        <Card className="space-y-5 border-[#F2DFCE] p-6 dark:border-border">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-border">
             <div>
               <h2 className="font-display text-xl font-bold text-foreground dark:text-slate-100">
                 {t('scan.reviewTitle')}
@@ -1116,7 +1245,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200/80 bg-muted/50 p-3.5 dark:border-slate-800 dark:bg-[#0B130F]">
+          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200/80 bg-muted/50 p-3.5 dark:border-border dark:bg-card">
             <ProductImage
               src={previewUrl || ''}
               alt={extracted.productName}
@@ -1126,7 +1255,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
               imageSource={previewImageSource}
               loading="eager"
               zoomable
-              className="h-20 w-20 shrink-0 rounded-xl border border-slate-200/80 dark:border-slate-800"
+              className="h-20 w-20 shrink-0 rounded-xl border border-slate-200/80 dark:border-border"
             />
             <div className="min-w-0 flex-1">
               <p className="truncate font-display text-sm font-bold text-foreground dark:text-slate-100">
@@ -1164,7 +1293,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
                 type="button"
                 aria-label="Retake product photo with camera"
                 onClick={() => setReviewCameraOpen(true)}
-                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-card text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-emerald-600 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-200 dark:hover:bg-slate-800"
+                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-card text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-ring dark:border-border dark:bg-card dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <Camera className="h-4 w-4 text-primary dark:text-emerald-400" strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -1256,46 +1385,183 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {(
-              [
-                { key: 'energyKcal', label: 'Calories (kcal)' },
-                { key: 'sugarG', label: 'Sugar (g)' },
-                { key: 'sodiumMg', label: 'Sodium (mg)' },
-                { key: 'fatG', label: 'Total Fat (g)' },
-                { key: 'saturatedFatG', label: 'Sat. Fat (g)' },
-                { key: 'proteinG', label: 'Protein (g)' },
-                { key: 'fiberG', label: 'Fibre (g)' },
-                { key: 'carbsG', label: 'Carbs (g)' },
-              ] as const
-            ).map((field) => (
-              <div key={field.key}>
-                <label
-                  htmlFor={`nut-${field.key}`}
-                  className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
-                >
-                  {field.label}
-                </label>
-                <Input
-                  id={`nut-${field.key}`}
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  value={extracted.nutrition[field.key]}
-                  onChange={(e) =>
-                    setExtracted({
-                      ...extracted,
-                      nutrition: {
-                        ...extracted.nutrition,
-                        [field.key]: Math.max(0, Number(e.target.value) || 0),
-                      },
-                    })
-                  }
-                  className="mt-1 h-9 px-2.5 font-mono text-xs tabular-nums"
-                />
-              </div>
-            ))}
+          <div className="space-y-2 rounded-2xl border border-border bg-muted/40 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-foreground">
+                {t('categories.review.categoryLabel', 'Product category')}
+              </span>
+              <CategoryTabs
+                size="sm"
+                value={extracted.productCategory ?? productCategory}
+                onChange={(val) => {
+                  if (val === 'all') return;
+                  setProductCategory(val);
+                  setExtracted({ ...extracted, productCategory: val });
+                }}
+              />
+            </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              {t(`categories.scoringRules.${extracted.productCategory ?? productCategory}.formula`)}
+            </p>
           </div>
+
+          {(extracted.productCategory ?? productCategory) === 'cosmetics' ? (
+            <div
+              data-testid="review-cosmetic-hint"
+              className="rounded-2xl border border-fuchsia-500/25 bg-fuchsia-500/8 px-4 py-3 text-xs leading-relaxed text-foreground/85"
+            >
+              {t('categories.review.cosmeticHint')}
+            </div>
+          ) : (extracted.productCategory ?? productCategory) === 'supplements' ? (
+            <div className="space-y-3" data-testid="review-supplement-fields">
+              <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs leading-relaxed text-sky-950 dark:text-sky-100">
+                {t('categories.review.supplementHint')}
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="sup-serving-size"
+                    className="block text-[11px] font-medium text-muted-foreground"
+                  >
+                    {t('categories.review.servingSizeLabel', 'Serving size')}
+                  </label>
+                  <Input
+                    id="sup-serving-size"
+                    type="text"
+                    value={extracted.servingSize || ''}
+                    onChange={(e) => setExtracted({ ...extracted, servingSize: e.target.value })}
+                    placeholder="e.g. 1 scoop (10 g)"
+                    className="mt-1 h-9 px-2.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="sup-caffeine-mg"
+                    className="block text-[11px] font-medium text-muted-foreground"
+                  >
+                    {t('categories.review.caffeineLabel', 'Caffeine (mg / serving)')}
+                  </label>
+                  <Input
+                    id="sup-caffeine-mg"
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={extracted.supplementCaffeineMg ?? ''}
+                    placeholder={t('categories.review.optionalPlaceholder', 'Leave blank if not on pack')}
+                    onChange={(e) =>
+                      setExtracted({
+                        ...extracted,
+                        supplementCaffeineMg:
+                          e.target.value.trim() === '' ? null : Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="mt-1 h-9 px-2.5 font-mono text-xs tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="sup-added-sugar-g"
+                    className="block text-[11px] font-medium text-muted-foreground"
+                  >
+                    {t('categories.review.addedSugarLabel', 'Added sugar (g / serving)')}
+                  </label>
+                  <Input
+                    id="sup-added-sugar-g"
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={extracted.supplementAddedSugarG ?? ''}
+                    placeholder={t('categories.review.optionalPlaceholder', 'Leave blank if not on pack')}
+                    onChange={(e) =>
+                      setExtracted({
+                        ...extracted,
+                        supplementAddedSugarG:
+                          e.target.value.trim() === '' ? null : Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="mt-1 h-9 px-2.5 font-mono text-xs tabular-nums"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {(
+                  [
+                    { key: 'energyKcal', label: 'Calories (kcal)' },
+                    { key: 'sugarG', label: 'Total Sugar (g)' },
+                    { key: 'proteinG', label: 'Protein (g)' },
+                    { key: 'sodiumMg', label: 'Sodium (mg)' },
+                  ] as const
+                ).map((field) => (
+                  <div key={field.key}>
+                    <label
+                      htmlFor={`nut-${field.key}`}
+                      className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+                    >
+                      {field.label}
+                    </label>
+                    <Input
+                      id={`nut-${field.key}`}
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      value={extracted.nutrition[field.key]}
+                      onChange={(e) =>
+                        setExtracted({
+                          ...extracted,
+                          nutrition: {
+                            ...extracted.nutrition,
+                            [field.key]: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        })
+                      }
+                      className="mt-1 h-9 px-2.5 font-mono text-xs tabular-nums"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {(
+                [
+                  { key: 'energyKcal', label: 'Calories (kcal)' },
+                  { key: 'sugarG', label: 'Sugar (g)' },
+                  { key: 'sodiumMg', label: 'Sodium (mg)' },
+                  { key: 'fatG', label: 'Total Fat (g)' },
+                  { key: 'saturatedFatG', label: 'Sat. Fat (g)' },
+                  { key: 'proteinG', label: 'Protein (g)' },
+                  { key: 'fiberG', label: 'Fibre (g)' },
+                  { key: 'carbsG', label: 'Carbs (g)' },
+                ] as const
+              ).map((field) => (
+                <div key={field.key}>
+                  <label
+                    htmlFor={`nut-${field.key}`}
+                    className="block text-[11px] font-medium text-slate-600 dark:text-slate-400"
+                  >
+                    {field.label}
+                  </label>
+                  <Input
+                    id={`nut-${field.key}`}
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    value={extracted.nutrition[field.key]}
+                    onChange={(e) =>
+                      setExtracted({
+                        ...extracted,
+                        nutrition: {
+                          ...extracted.nutrition,
+                          [field.key]: Math.max(0, Number(e.target.value) || 0),
+                        },
+                      })
+                    }
+                    className="mt-1 h-9 px-2.5 font-mono text-xs tabular-nums"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
             <Button variant="primary" size="md" onClick={() => void handleRunAnalysis()}>
@@ -1314,55 +1580,55 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
               <div
                 role="tablist"
                 aria-label="Scan input method"
-                className="inline-flex w-full max-w-md flex-wrap justify-center gap-1 rounded-[16px] border border-border bg-muted/75 p-1"
+                className="grid w-full max-w-md grid-cols-3 gap-1 rounded-[16px] border border-border bg-muted/75 p-1"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={mode === 'upload'}
                   onClick={() => setMode('upload')}
-                  className={`inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-[12px] px-4 py-2 text-xs font-semibold transition-all ${
+                  className={`inline-flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-1 rounded-[12px] px-1.5 py-2 text-[11px] font-semibold leading-tight transition-all sm:min-h-[40px] sm:flex-row sm:gap-2 sm:px-4 sm:text-xs ${
                     mode === 'upload'
                       ? 'bg-card text-foreground shadow-[var(--shadow-soft)]'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  <ImageUp className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-                  <span>{t('scan.tabUpload')}</span>
+                  <ImageUp className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                  <span className="text-center">{t('scan.tabUpload')}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={mode === 'camera'}
                   onClick={() => setMode('camera')}
-                  className={`inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-[12px] px-4 py-2 text-xs font-semibold transition-all ${
+                  className={`inline-flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-1 rounded-[12px] px-1.5 py-2 text-[11px] font-semibold leading-tight transition-all sm:min-h-[40px] sm:flex-row sm:gap-2 sm:px-4 sm:text-xs ${
                     mode === 'camera'
                       ? 'bg-card text-foreground shadow-[var(--shadow-soft)]'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  <Camera className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-                  <span>{t('scan.tabCamera')}</span>
+                  <Camera className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                  <span className="text-center">{t('scan.tabCamera')}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={mode === 'barcode'}
                   onClick={() => setMode('barcode')}
-                  className={`inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-[12px] px-4 py-2 text-xs font-semibold transition-all ${
+                  className={`inline-flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-1 rounded-[12px] px-1.5 py-2 text-[11px] font-semibold leading-tight transition-all sm:min-h-[40px] sm:flex-row sm:gap-2 sm:px-4 sm:text-xs ${
                     mode === 'barcode'
                       ? 'bg-card text-foreground shadow-[var(--shadow-soft)]'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  <Barcode className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
-                  <span>{t('scan.tabBarcode')}</span>
+                  <Barcode className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                  <span className="text-center">{t('scan.tabBarcode')}</span>
                 </button>
               </div>
             </div>
 
             {(mode === 'upload' || mode === 'camera') && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-muted/50 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-[#0B130F]">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-muted/50 px-3.5 py-2.5 text-xs dark:border-border dark:bg-card">
                 <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-700 dark:text-slate-200">
                   <input
                     type="checkbox"
@@ -1440,7 +1706,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
             {capturedFrames.length > 0 && (
               <div
                 data-testid="multi-capture-strip"
-                className="space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/45 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+                className="space-y-3 rounded-2xl border border-[#F2DFCE] bg-[#FCEEE3]/70 p-4 dark:border-border dark:bg-secondary/60"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1479,7 +1745,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
                   {capturedFrames.map((frame) => (
                     <div
                       key={frame.id}
-                      className="group relative overflow-hidden rounded-xl border border-border bg-card dark:border-slate-800 dark:bg-[#0B130F]"
+                      className="group relative overflow-hidden rounded-xl border border-border bg-card dark:border-border dark:bg-card"
                     >
                       <img
                         src={frame.previewUrl}
@@ -1551,7 +1817,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
               )}
 
               {nameSearchResults.length > 0 && (
-                <ul className="divide-y divide-slate-200/80 rounded-xl border border-slate-200/80 bg-muted/50 dark:divide-slate-800 dark:border-slate-800 dark:bg-[#0B130F]">
+                <ul className="divide-y divide-slate-200/80 rounded-xl border border-slate-200/80 bg-muted/50 dark:divide-border dark:border-border dark:bg-card">
                   {nameSearchResults.map((item, idx) => (
                     <li key={`${item.barcode || item.productName}-${idx}`}>
                       <button
@@ -1564,7 +1830,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
                           alt={item.productName}
                           category={item.category}
                           brand={item.brand}
-                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 dark:border-slate-800"
+                          className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 dark:border-border"
                         />
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-display text-xs font-bold text-foreground dark:text-slate-100">
@@ -1605,7 +1871,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
                   rows={3}
                   value={manualIngredientsText}
                   onChange={(e) => setManualIngredientsText(e.target.value)}
-                  placeholder={t('smartScan.manualIngredientsPlaceholder')}
+                  placeholder={t(`categories.scanPlaceholder.${productCategory}`)}
                   aria-label={t('smartScan.manualIngredientsPlaceholder')}
                   className="text-xs"
                   data-testid="manual-ingredients-input"
@@ -1631,7 +1897,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="font-display text-2xl font-bold text-foreground dark:text-slate-100">
-              {t('scan.demoSectionTitle')}
+              {t(`categories.sampleProducts.${productCategory}`, t('scan.demoSectionTitle'))}
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
               {t('scan.demoSectionDesc')}
@@ -1747,7 +2013,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
                 </Button>
               )}
               <Button variant="secondary" size="sm" onClick={() => setQuickSearch('')}>
-                {t('compare.removeThirdBtn') === 'Remove' ? 'Reset' : t('voice.stopListeningBtn')}
+                {t('qaErrors.resetSearch')}
               </Button>
             </div>
           </Card>
@@ -1767,6 +2033,9 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
                     className="aspect-[4/3] w-full"
                   />
                   <div className="p-5">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <CategoryBadge category={product.productCategory ?? productCategory} />
+                    </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {product.brand}
                       {product.quantity ? ` · ${product.quantity}` : ''}
@@ -1783,7 +2052,7 @@ export function ScanPage({ onScanComplete, defaultHealthGoal, onLoadDemoSuite }:
                     </p>
                   </div>
                 </div>
-                <div className="flex gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-slate-800/80">
+                <div className="flex gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-border/80">
                   <Button
                     variant="secondary"
                     size="sm"

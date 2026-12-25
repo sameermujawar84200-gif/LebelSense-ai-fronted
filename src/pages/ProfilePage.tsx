@@ -1,13 +1,15 @@
-import { Check, RotateCcw, UserPlus, Users } from 'lucide-react';
+import { Check, RotateCcw, Sparkles, UserPlus, Users } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Card, Input, Select, Toast } from '../components/ui';
 import {
   AllergenKey,
+  CosmeticAllergyKey,
   DietPreferenceKey,
   FamilyMemberProfile,
   FamilyMemberRole,
   HealthGoalMode,
+  SkinTypeKey,
   UserProfilePreferences,
 } from '../types/ingredient';
 
@@ -20,6 +22,8 @@ interface ProfilePageProps {
   onToggleAllergy: (key: AllergenKey) => void;
   onToggleDiet: (key: DietPreferenceKey) => void;
   onSetHealthGoal: (goal: HealthGoalMode) => void;
+  onSetSkinType?: (skinType: SkinTypeKey) => void;
+  onToggleCosmeticAllergy?: (key: CosmeticAllergyKey) => void;
   onReset: () => void;
 }
 
@@ -47,6 +51,27 @@ const DIET_KEYS: DietPreferenceKey[] = [
 
 const GOAL_KEYS: HealthGoalMode[] = ['balanced', 'weightLoss', 'diabetic', 'kids', 'gym'];
 
+const SKIN_TYPE_KEYS: SkinTypeKey[] = [
+  'normal',
+  'oily',
+  'dry',
+  'sensitive',
+  'combination',
+  'acneProne',
+];
+
+const COSMETIC_ALLERGY_KEYS: CosmeticAllergyKey[] = [
+  'fragrance',
+  'parabens',
+  'sulfates',
+  'essentialOils',
+  'formaldehydeReleasers',
+  'dryingAlcohol',
+  'silicones',
+  'lanolin',
+  'dyes',
+];
+
 export function ProfilePage({
   profile,
   familyMembers,
@@ -56,6 +81,8 @@ export function ProfilePage({
   onToggleAllergy,
   onToggleDiet,
   onSetHealthGoal,
+  onSetSkinType,
+  onToggleCosmeticAllergy,
   onReset,
 }: ProfilePageProps) {
   const { t } = useTranslation();
@@ -297,21 +324,114 @@ export function ProfilePage({
         </div>
       </Card>
 
+      {/* Cosmetic Skin Type & Sensitivities */}
+      <Card className="p-6" data-testid="cosmetic-profile-card">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-[12px] bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-300">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="font-display text-lg font-bold tracking-tight text-foreground">
+              {t('categories.skinProfile.title', 'Cosmetic Skin Type & Sensitivities')}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'categories.skinProfile.subtitle',
+                'Used when analyzing skincare, haircare, and personal-care products'
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {t('categories.skinProfile.skinTypeLabel', 'Skin type')}
+          </p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {SKIN_TYPE_KEYS.map((skin) => {
+              const active = (profile.skinType || 'normal') === skin;
+              return (
+                <button
+                  key={skin}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    onSetSkinType?.(skin);
+                    showSaved();
+                  }}
+                  className={`min-h-[40px] cursor-pointer rounded-full border px-4 py-1.5 text-sm font-semibold transition-all active:scale-[0.97] ${
+                    active
+                      ? 'border-fuchsia-500 bg-fuchsia-600 text-white shadow-sm'
+                      : 'border-border bg-muted/60 text-foreground hover:bg-muted'
+                  }`}
+                >
+                  {t(`categories.skinProfile.skinTypes.${skin}`, skin)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {t('categories.skinProfile.allergiesLabel', 'Cosmetic ingredients to flag')}
+          </p>
+          <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {COSMETIC_ALLERGY_KEYS.map((key) => {
+              const active = (profile.cosmeticAllergies || []).includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    onToggleCosmeticAllergy?.(key);
+                    showSaved();
+                  }}
+                  className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[12px] border px-4 py-3 text-left text-sm font-medium transition-colors ${
+                    active
+                      ? 'border-fuchsia-500/40 bg-fuchsia-500/10 text-foreground'
+                      : 'border-border bg-muted/40 text-foreground hover:bg-muted'
+                  }`}
+                >
+                  <span>{t(`categories.skinProfile.allergies.${key}`, key)}</span>
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                      active
+                        ? 'border-fuchsia-500 bg-fuchsia-600 text-white'
+                        : 'border-border bg-card'
+                    }`}
+                  >
+                    {active && <Check className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Card>
+
       {/* Active Summary */}
       <Card className="p-6">
         <h2 className="font-display text-base font-bold text-foreground">
           {t('profile.previewTitle')}
         </h2>
-        {profile.allergies.length === 0 && profile.diets.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+        {profile.allergies.length === 0 &&
+        profile.diets.length === 0 &&
+        !(profile.cosmeticAllergies || []).length ? (
+          <p className="mt-2 text-sm text-muted-foreground">
             {t('profile.previewEmpty')}
           </p>
         ) : (
-          <p className="mt-2 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+          <p className="mt-2 text-sm leading-relaxed text-foreground/85">
             {[
               t(`goals.${profile.healthGoal || 'balanced'}`),
               ...profile.allergies.map((k) => t(`profile.allergenLabels.${k}`)),
               ...profile.diets.map((k) => t(`profile.dietLabels.${k}`)),
+              `Skin: ${t(`categories.skinProfile.skinTypes.${profile.skinType || 'normal'}`)}`,
+              ...(profile.cosmeticAllergies || []).map((k) =>
+                t(`categories.skinProfile.allergies.${k}`)
+              ),
             ].join(' · ')}
           </p>
         )}

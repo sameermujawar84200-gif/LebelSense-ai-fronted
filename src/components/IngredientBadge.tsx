@@ -32,7 +32,7 @@ export function IngredientBadge({ level }: IngredientBadgeProps) {
     return (
       <Badge tone="unverified" data-testid="unverified-ingredient-badge">
         <HelpCircle className="h-3.5 w-3.5" strokeWidth={1.85} aria-hidden="true" />
-        <span>{t('result.safetyCounts.unverified', 'Unverified / needs checking')}</span>
+        <span>{t('categories.uncertain', 'Uncertain')}</span>
       </Badge>
     );
   }

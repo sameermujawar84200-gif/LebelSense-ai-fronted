@@ -17,14 +17,14 @@ export const Progress = forwardRef<
       ref={ref}
       value={safeValue}
       className={cn(
-        'relative h-2.5 w-full overflow-hidden rounded-full bg-muted',
+        'relative h-2.5 w-full overflow-hidden rounded-full bg-[#ECE8E3] dark:bg-muted',
         className
       )}
       {...props}
     >
       <ProgressPrimitive.Indicator
         className={cn(
-          'h-full w-full flex-1 rounded-full bg-gradient-brand transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          'h-full w-full flex-1 rounded-full bg-[#1F6E68] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] dark:bg-[#4FB3AA]',
           indicatorClassName
         )}
         style={{ transform: `translateX(-${100 - safeValue}%)` }}

@@ -11,12 +11,13 @@ import {
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { CategoryBadge, CategoryFilterValue, CategoryTabs } from '../components/CategoryTabs';
 import { PackDatesBlock } from '../components/PackDatesBlock';
 import { ProductImage } from '../components/ProductImage';
 import { Button, Card, Input, Select } from '../components/ui';
 import { ProductAnalysis } from '../types/ingredient';
 import { calculateSafetyBreakdown, getScoreCategory } from '../utils/analysisLogic';
-import { filterAndSortHistory } from '../utils/phase3Logic';
+import { filterAndSortHistory, getProductCategory } from '../utils/phase3Logic';
 
 interface HistoryPageProps {
   history: ProductAnalysis[];
@@ -65,11 +66,25 @@ export function HistoryPage({
   >('all');
   const [dateFilter, setDateFilter] = useState<'all' | '7d' | '30d'>('all');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterValue>('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(() => {
     if (typeof window === 'undefined') return 'list';
     const saved = window.localStorage.getItem('labelsense_history_view');
     return saved === 'grid' ? 'grid' : 'list';
   });
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<CategoryFilterValue, number> = {
+      all: history.length,
+      food: 0,
+      cosmetics: 0,
+      supplements: 0,
+    };
+    for (const item of history) {
+      counts[getProductCategory(item)] += 1;
+    }
+    return counts;
+  }, [history]);
 
   const handleSetViewMode = (nextMode: 'list' | 'grid') => {
     setViewMode(nextMode);
@@ -86,8 +101,9 @@ export function HistoryPage({
         safetyFilter,
         dateFilter,
         favoritesOnly,
+        categoryFilter,
       }),
-    [history, query, scoreFilter, safetyFilter, dateFilter, favoritesOnly]
+    [history, query, scoreFilter, safetyFilter, dateFilter, favoritesOnly, categoryFilter]
   );
 
   return (
@@ -117,6 +133,13 @@ export function HistoryPage({
           )}
         </div>
       </div>
+
+      <CategoryTabs
+        value={categoryFilter}
+        onChange={setCategoryFilter}
+        includeAll
+        counts={categoryCounts}
+      />
 
       {/* Filter Toolbar */}
       <Card className="space-y-3 p-4">
@@ -174,7 +197,7 @@ export function HistoryPage({
               className={`flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
                 favoritesOnly
                   ? 'border-rose-400 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200'
-                  : 'border-border bg-card text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-200'
+                  : 'border-border bg-card text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-200'
               }`}
             >
               <Heart
@@ -299,21 +322,24 @@ export function HistoryPage({
                       className="aspect-[4/3] w-full"
                     />
                     <span
-                      className={`absolute left-3 top-3 rounded-lg bg-white/95 px-2.5 py-1 font-mono text-xs font-bold tabular-nums shadow-xs backdrop-blur-xs dark:bg-[#0B130F]/95 ${scoreColor}`}
+                      className={`absolute left-3 top-3 rounded-lg bg-white/95 px-2.5 py-1 font-mono text-xs font-bold tabular-nums shadow-xs backdrop-blur-xs dark:bg-card/95 ${scoreColor}`}
                     >
                       {item.healthScore}/100
                     </span>
                   </div>
                   <div className="p-5">
-                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                      {item.brand}
-                      {item.quantity ? ` · ${item.quantity}` : ''}
-                      {' · '}
-                      <span className="font-mono tabular-nums">
-                        {new Date(item.scannedAt).toLocaleDateString()}
-                      </span>
-                    </p>
-                    <h2 className="mt-1 line-clamp-2 font-display text-base font-bold text-foreground dark:text-slate-100">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CategoryBadge category={item.productCategory} />
+                      <p className="truncate text-xs text-muted-foreground">
+                        {item.brand}
+                        {item.quantity ? ` · ${item.quantity}` : ''}
+                        {' · '}
+                        <span className="font-mono tabular-nums">
+                          {new Date(item.scannedAt).toLocaleDateString()}
+                        </span>
+                      </p>
+                    </div>
+                    <h2 className="mt-1.5 line-clamp-2 font-display text-base font-bold text-foreground">
                       {item.name}
                     </h2>
                     <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
@@ -333,7 +359,7 @@ export function HistoryPage({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-slate-800/80">
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-border/80">
                   <button
                     type="button"
                     aria-pressed={Boolean(item.isFavorite)}
@@ -342,7 +368,7 @@ export function HistoryPage({
                     className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition-colors ${
                       item.isFavorite
                         ? 'border-rose-300 bg-rose-50 text-rose-600 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-400'
-                        : 'border-border bg-card text-slate-400 hover:bg-slate-50 hover:text-rose-600 dark:border-slate-700 dark:bg-[#0B130F] dark:hover:bg-slate-800'
+                        : 'border-border bg-card text-slate-400 hover:bg-slate-50 hover:text-rose-600 dark:border-border dark:bg-card dark:hover:bg-slate-800'
                     }`}
                   >
                     <Heart
@@ -354,7 +380,7 @@ export function HistoryPage({
 
                   <Link
                     to={`/result/${encodeURIComponent(item.id)}`}
-                    className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-100 dark:hover:bg-slate-800"
+                    className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-100 dark:hover:bg-slate-800"
                   >
                     <span>{t('history.viewReport')}</span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -364,7 +390,7 @@ export function HistoryPage({
                     type="button"
                     onClick={() => onDelete(item.id)}
                     aria-label={`${t('history.deleteItem')} ${item.name}`}
-                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-card text-slate-500 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-400 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-card text-slate-500 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 dark:border-border dark:bg-card dark:text-slate-400 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-400"
                   >
                     <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   </button>
@@ -375,7 +401,7 @@ export function HistoryPage({
         </div>
       ) : (
         <Card className="overflow-hidden">
-          <ul className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+          <ul className="divide-y divide-slate-200/80 dark:divide-border/80">
             {filtered.map((item) => {
               const cat = getScoreCategory(item.healthScore);
               const bd = calculateSafetyBreakdown(item.ingredients);
@@ -399,24 +425,27 @@ export function HistoryPage({
                       quantity={item.quantity || item.servingSize}
                       imageSource={item.imageSource}
                       zoomable
-                      className="h-16 w-16 shrink-0 rounded-2xl border border-slate-200/80 dark:border-slate-800"
+                      className="h-16 w-16 shrink-0 rounded-2xl border border-slate-200/80 dark:border-border"
                     />
                     <div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {item.brand}
-                        {item.quantity ? ` · ${item.quantity}` : ''}
-                        <span className="mx-1.5" aria-hidden="true">
-                          ·
-                        </span>
-                        {item.category}
-                        <span className="mx-1.5" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="font-mono tabular-nums">
-                          {new Date(item.scannedAt).toLocaleDateString()}
-                        </span>
-                      </p>
-                      <h2 className="mt-0.5 font-display text-base font-bold text-foreground dark:text-slate-100">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <CategoryBadge category={item.productCategory} />
+                        <p className="text-xs text-muted-foreground">
+                          {item.brand}
+                          {item.quantity ? ` · ${item.quantity}` : ''}
+                          <span className="mx-1.5" aria-hidden="true">
+                            ·
+                          </span>
+                          {item.category}
+                          <span className="mx-1.5" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {new Date(item.scannedAt).toLocaleDateString()}
+                          </span>
+                        </p>
+                      </div>
+                      <h2 className="mt-1 font-display text-base font-bold text-foreground">
                         {item.name}
                       </h2>
                       <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
@@ -445,7 +474,7 @@ export function HistoryPage({
                         className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border transition-colors ${
                           item.isFavorite
                             ? 'border-rose-300 bg-rose-50 text-rose-600 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-400'
-                            : 'border-border bg-card text-slate-400 hover:bg-slate-50 hover:text-rose-600 dark:border-slate-700 dark:bg-[#0B130F] dark:hover:bg-slate-800'
+                            : 'border-border bg-card text-slate-400 hover:bg-slate-50 hover:text-rose-600 dark:border-border dark:bg-card dark:hover:bg-slate-800'
                         }`}
                       >
                         <Heart
@@ -457,7 +486,7 @@ export function HistoryPage({
 
                       <Link
                         to={`/result/${encodeURIComponent(item.id)}`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-100 dark:hover:bg-slate-800"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-100 dark:hover:bg-slate-800"
                       >
                         <span>{t('history.viewReport')}</span>
                         <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />

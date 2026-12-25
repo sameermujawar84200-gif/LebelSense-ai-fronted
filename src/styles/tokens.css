@@ -1,142 +1,179 @@
 /* ==========================================================================
  * LabelSense Design Tokens (HSL CSS Variables)
- * Light + Dark themes, radii, shadows, and surface helpers
+ * Warm Alabaster Canvas (#F5EFE6) + Elevated Pure White Cards (#FFFFFF)
+ * Terracotta Coral Primary (#D96548) + Deep Forest Teal Secondary (#1F6E68)
+ * Multi-Color Semantic Badges (Mint / Amber / Rose / Cool Slate)
  * ========================================================================== */
 
 :root {
-  --background: 150 20% 98%;
-  --foreground: 160 30% 10%;
+  /* #F5EFE6 — Deeper warm alabaster/sand canvas so pure white cards pop */
+  --background: 36 41% 93%;
+  /* #2B2623 — Deep espresso headings & primary text */
+  --foreground: 23 10% 15%;
 
+  /* #FFFFFF — Pure crisp white cards & bento containers */
   --card: 0 0% 100%;
-  --card-foreground: 160 30% 10%;
+  --card-foreground: 23 10% 15%;
 
   --popover: 0 0% 100%;
-  --popover-foreground: 160 30% 10%;
+  --popover-foreground: 23 10% 15%;
 
-  --primary: 160 84% 39%;
+  /* #D96548 — Rich terracotta coral primary CTA */
+  --primary: 12 66% 57%;
+  /* #C45337 — Hover darkened terracotta coral */
+  --primary-hover: 12 56% 49%;
   --primary-foreground: 0 0% 100%;
+  /* Darker terracotta for crisp text contrast */
+  --primary-text: 12 62% 39%;
 
-  --secondary: 150 16% 94%;
-  --secondary-foreground: 160 30% 12%;
+  /* #1F6E68 — Deep forest teal complementary secondary accent */
+  --teal: 175 56% 28%;
+  --teal-hover: 175 58% 22%;
+  --teal-soft: 175 33% 93%;
+  --teal-border: 174 28% 82%;
 
-  --accent: 173 80% 40%;
-  --accent-foreground: 0 0% 100%;
+  /* #F9F7F5 — Neutral warm-gray for nested boxes & inner containers */
+  --secondary: 30 22% 97%;
+  --secondary-foreground: 23 10% 15%;
 
-  --muted: 150 15% 94%;
-  --muted-foreground: 160 12% 40%;
+  /* #FDECE2 — Reserved soft peach for primary hero highlights & active states */
+  --peach-active: 22 88% 94%;
+  --peach-active-border: 22 72% 85%;
 
-  --border: 160 30% 10% / 0.08;
-  --input: 160 30% 10% / 0.1;
-  --ring: 160 84% 39%;
+  --accent: 175 33% 93%;
+  --accent-foreground: 175 56% 24%;
 
-  /* Semantic food safety colors */
-  --safe: 158 76% 36%;
-  --safe-soft: 152 62% 94%;
-  --safe-foreground: 160 76% 20%;
+  /* #F9F7F5 surface & #5C534E warm charcoal body text */
+  --muted: 30 22% 97%;
+  --muted-foreground: 21 8% 33%;
 
-  --caution: 36 92% 48%;
-  --caution-soft: 42 96% 93%;
-  --caution-foreground: 32 88% 24%;
+  /* #E5D9CC — Stronger crisp warm border for card separation */
+  --border: 31 32% 85%;
+  --input: 31 28% 81%;
+  --ring: 175 56% 28%;
 
-  --harmful: 0 78% 54%;
-  --harmful-soft: 0 86% 94%;
-  --harmful-foreground: 0 74% 32%;
+  /* Multi-color semantic badges (Mint / Amber / Rose / Cool Slate) */
+  /* Safe / Healthy / Positive: #E6F4EA / #137333 / #CEEAD6 */
+  --safe: 140 72% 26%;
+  --safe-soft: 137 44% 93%;
+  --safe-border: 137 42% 86%;
+  --safe-foreground: 140 72% 26%;
 
-  --unverified: 215 16% 48%;
-  --unverified-soft: 212 20% 93%;
-  --unverified-foreground: 215 22% 28%;
+  /* Moderate / Caution / Sugar-Salt: #FEF7E0 / #B06000 / #FEEFC3 */
+  --caution: 33 100% 35%;
+  --caution-soft: 46 94% 94%;
+  --caution-border: 45 97% 88%;
+  --caution-foreground: 33 100% 35%;
 
-  --destructive: 0 78% 54%;
+  /* Harmful / Avoid / Additives: #FCE8E6 / #C5221F / #FAD2CF */
+  --harmful: 1 73% 45%;
+  --harmful-soft: 5 79% 95%;
+  --harmful-border: 4 82% 90%;
+  --harmful-foreground: 1 73% 45%;
+
+  /* Neutral / General Info: #F1F3F4 / #3C4043 / #DADCE0 */
+  --unverified: 206 6% 25%;
+  --unverified-soft: 200 11% 95%;
+  --unverified-border: 220 9% 87%;
+  --unverified-foreground: 206 6% 25%;
+
+  --destructive: 1 73% 45%;
   --destructive-foreground: 0 0% 100%;
 
   /* Radius scale */
-  --radius-card: 24px;
+  --radius-card: 16px;
   --radius-control: 12px;
   --radius-chip: 9999px;
 
-  /* Very soft layered shadows */
-  --shadow-soft:
-    0 1px 2px hsl(160 30% 10% / 0.03),
-    0 6px 20px -6px hsl(160 30% 10% / 0.05),
-    0 18px 40px -18px hsl(160 40% 20% / 0.06);
-  --shadow-soft-hover:
-    0 2px 6px hsl(160 30% 10% / 0.04),
-    0 14px 30px -10px hsl(160 64% 30% / 0.1),
-    0 24px 48px -20px hsl(173 68% 30% / 0.09);
-  --shadow-nav:
-    0 1px 2px hsl(160 30% 10% / 0.03),
-    0 10px 32px -12px hsl(160 35% 12% / 0.1);
-  --shadow-glow-primary: 0 12px 32px -8px hsl(160 84% 39% / 0.42);
+  /* Realistic multi-layered elevation shadows */
+  --shadow-soft: 0 10px 30px -5px rgba(43, 38, 35, 0.08), 0 2px 6px rgba(43, 38, 35, 0.03);
+  --shadow-soft-hover: 0 18px 36px -8px rgba(43, 38, 35, 0.13), 0 4px 12px rgba(31, 110, 104, 0.06);
+  --shadow-nav: 0 6px 20px rgba(43, 38, 35, 0.06);
+  --shadow-glow-primary: 0 8px 20px -4px rgba(217, 101, 72, 0.42);
 }
 
 .dark {
-  --background: 160 25% 6%;
-  --foreground: 150 20% 96%;
+  /* Warm espresso dark canvas */
+  --background: 24 14% 8%;
+  --foreground: 34 36% 94%;
 
-  --card: 160 22% 9%;
-  --card-foreground: 150 20% 96%;
+  --card: 24 12% 13%;
+  --card-foreground: 34 36% 94%;
 
-  --popover: 160 22% 10%;
-  --popover-foreground: 150 20% 96%;
+  --popover: 24 12% 14%;
+  --popover-foreground: 34 36% 94%;
 
-  --primary: 160 80% 44%;
-  --primary-foreground: 160 35% 6%;
+  --primary: 12 66% 57%;
+  --primary-hover: 12 56% 49%;
+  --primary-foreground: 0 0% 100%;
+  --primary-text: 16 80% 72%;
 
-  --secondary: 160 20% 13%;
-  --secondary-foreground: 150 20% 92%;
+  --teal: 173 48% 48%;
+  --teal-hover: 173 50% 56%;
+  --teal-soft: 175 30% 16%;
+  --teal-border: 175 28% 28%;
 
-  --accent: 173 76% 44%;
-  --accent-foreground: 160 35% 6%;
+  --secondary: 24 10% 17%;
+  --secondary-foreground: 34 30% 92%;
 
-  --muted: 160 18% 12%;
-  --muted-foreground: 155 12% 66%;
+  --peach-active: 16 32% 20%;
+  --peach-active-border: 16 36% 32%;
 
-  --border: 150 25% 95% / 0.08;
-  --input: 150 25% 95% / 0.11;
-  --ring: 160 80% 44%;
+  --accent: 175 28% 17%;
+  --accent-foreground: 173 55% 78%;
 
-  --safe: 158 70% 48%;
-  --safe-soft: 160 46% 14%;
-  --safe-foreground: 155 72% 82%;
+  --muted: 24 10% 17%;
+  --muted-foreground: 28 16% 70%;
 
-  --caution: 38 92% 56%;
-  --caution-soft: 36 52% 15%;
-  --caution-foreground: 40 94% 82%;
+  --border: 26 16% 26%;
+  --input: 26 16% 30%;
+  --ring: 173 48% 48%;
 
-  --harmful: 0 80% 62%;
-  --harmful-soft: 0 46% 15%;
-  --harmful-foreground: 0 88% 84%;
+  --safe: 142 52% 54%;
+  --safe-soft: 145 34% 16%;
+  --safe-border: 145 30% 26%;
+  --safe-foreground: 140 58% 80%;
 
-  --unverified: 215 16% 64%;
-  --unverified-soft: 215 20% 16%;
-  --unverified-foreground: 215 20% 80%;
+  --caution: 40 90% 60%;
+  --caution-soft: 36 44% 16%;
+  --caution-border: 36 40% 28%;
+  --caution-foreground: 42 94% 82%;
 
-  --destructive: 0 74% 58%;
+  --harmful: 4 76% 64%;
+  --harmful-soft: 4 42% 17%;
+  --harmful-border: 4 38% 29%;
+  --harmful-foreground: 4 86% 84%;
+
+  --unverified: 215 14% 72%;
+  --unverified-soft: 215 14% 19%;
+  --unverified-border: 215 12% 29%;
+  --unverified-foreground: 215 18% 86%;
+
+  --destructive: 4 74% 58%;
   --destructive-foreground: 0 0% 100%;
 
   --shadow-soft:
-    inset 0 1px 0 hsl(0 0% 100% / 0.04),
-    0 2px 6px hsl(0 0% 0% / 0.35),
-    0 16px 36px -14px hsl(0 0% 0% / 0.55);
+    inset 0 1px 0 rgba(255, 245, 236, 0.05),
+    0 10px 28px rgba(0, 0, 0, 0.42);
   --shadow-soft-hover:
-    inset 0 1px 0 hsl(0 0% 100% / 0.06),
-    0 6px 16px hsl(0 0% 0% / 0.42),
-    0 24px 48px -18px hsl(160 80% 35% / 0.22);
+    inset 0 1px 0 rgba(255, 245, 236, 0.08),
+    0 16px 36px rgba(0, 0, 0, 0.54),
+    0 4px 16px rgba(31, 110, 104, 0.16);
   --shadow-nav:
-    inset 0 1px 0 hsl(0 0% 100% / 0.06),
-    0 12px 36px -10px hsl(0 0% 0% / 0.65);
-  --shadow-glow-primary: 0 12px 34px -8px hsl(160 84% 44% / 0.45);
+    inset 0 1px 0 rgba(255, 245, 236, 0.06),
+    0 10px 30px rgba(0, 0, 0, 0.48);
+  --shadow-glow-primary: 0 8px 24px -4px rgba(217, 101, 72, 0.38);
 }
 
-/* Faint dotted-grid surface backdrop */
+/* Subtle dot overlay */
 .app-dot-overlay {
-  background-image: radial-gradient(hsl(160 30% 14% / 0.085) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image: radial-gradient(rgba(43, 38, 35, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
 
 .dark .app-dot-overlay {
-  background-image: radial-gradient(hsl(155 60% 72% / 0.065) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image: radial-gradient(rgba(255, 245, 236, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
 
 .app-canvas-bg {
@@ -147,58 +184,56 @@
   background-color: hsl(var(--background));
 }
 
-/* Hero faint dotted-grid background */
+/* Hero backdrop: subtle soft peach glow reserved ONLY for the hero, fading cleanly to #F5EFE6 */
 .dotted-grid-bg {
-  background-image: radial-gradient(hsl(160 32% 16% / 0.08) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image:
+    radial-gradient(60% 55% at 50% 0%, rgba(253, 236, 226, 0.95) 0%, rgba(253, 236, 226, 0.4) 42%, transparent 74%),
+    radial-gradient(40% 40% at 88% 12%, rgba(31, 110, 104, 0.06) 0%, transparent 66%);
 }
 
 .dark .dotted-grid-bg {
-  background-image: radial-gradient(hsl(155 60% 72% / 0.06) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image:
+    radial-gradient(60% 55% at 50% 0%, rgba(217, 101, 72, 0.14) 0%, rgba(56, 34, 26, 0.3) 45%, transparent 74%),
+    radial-gradient(40% 40% at 88% 12%, rgba(31, 110, 104, 0.16) 0%, transparent 66%);
 }
 
-/* Soft emerald-to-teal gradient text */
+/* Rich terracotta coral gradient headline accent */
 .gradient-text-brand {
-  background-image: linear-gradient(
-    115deg,
-    hsl(160 84% 34%) 0%,
-    hsl(166 82% 38%) 50%,
-    hsl(173 80% 38%) 100%
-  );
+  background-image: linear-gradient(115deg, #C45337 0%, #D96548 55%, #B8492E 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .dark .gradient-text-brand {
-  background-image: linear-gradient(
-    115deg,
-    hsl(158 78% 58%) 0%,
-    hsl(166 80% 54%) 52%,
-    hsl(175 78% 54%) 100%
-  );
+  background-image: linear-gradient(115deg, #F49E86 0%, #D96548 55%, #F2B09C 100%);
 }
 
-/* Gradient button & banner surfaces */
+/* Primary terracotta coral button & banner surfaces (#D96548 -> #C45337) */
 .bg-gradient-brand {
-  background-image: linear-gradient(120deg, hsl(160 84% 39%) 0%, hsl(173 80% 40%) 100%);
+  background-color: #D96548;
+  background-image: linear-gradient(135deg, #DE6F53 0%, #D96548 55%, #C9573B 100%);
+  transition: background-color 160ms ease, background-image 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
 .bg-gradient-brand:hover {
-  background-image: linear-gradient(120deg, hsl(160 84% 34%) 0%, hsl(173 80% 35%) 100%);
+  background-color: #C45337;
+  background-image: linear-gradient(135deg, #CE5D40 0%, #C45337 55%, #B3482D 100%);
 }
 
+/* Frosted-glass warm sand header & mobile nav */
 .glass-pill-nav {
-  background-color: hsl(0 0% 100% / 0.82);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid hsl(var(--border));
-  box-shadow: var(--shadow-nav);
+  background-color: rgba(245, 239, 230, 0.90);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-color: #E5D9CC;
+  box-shadow: 0 6px 20px rgba(43, 38, 35, 0.08);
 }
 
 .dark .glass-pill-nav {
-  background-color: hsl(160 22% 9% / 0.8);
+  background-color: rgba(23, 20, 17, 0.88);
+  border-color: hsl(var(--border));
+  box-shadow: var(--shadow-nav);
 }
 
 .card-soft-shadow {
@@ -221,9 +256,9 @@
 .skeleton-shimmer {
   background: linear-gradient(
     90deg,
-    hsl(var(--muted)) 25%,
-    hsl(150 20% 99% / 0.9) 50%,
-    hsl(var(--muted)) 75%
+    #F1ECE6 25%,
+    #F9F7F5 50%,
+    #F1ECE6 75%
   );
   background-size: 200% 100%;
   animation: skeletonShimmer 1.6s ease-in-out infinite;
@@ -233,52 +268,52 @@
   background: linear-gradient(
     90deg,
     hsl(var(--muted)) 25%,
-    hsl(160 18% 19% / 0.9) 50%,
+    hsl(24 12% 23% / 0.9) 50%,
     hsl(var(--muted)) 75%
   );
   background-size: 200% 100%;
 }
 
-/* Soft radial glow blobs behind hero & CTA */
+/* Soft glow blobs behind hero */
 .radial-glow-emerald {
-  background: radial-gradient(circle, hsl(160 84% 48% / 0.16) 0%, transparent 68%);
+  background: radial-gradient(circle, rgba(253, 236, 226, 0.85) 0%, transparent 68%);
 }
 
 .radial-glow-teal {
-  background: radial-gradient(circle, hsl(173 80% 46% / 0.14) 0%, transparent 68%);
+  background: radial-gradient(circle, rgba(31, 110, 104, 0.10) 0%, transparent 68%);
 }
 
 .dark .radial-glow-emerald {
-  background: radial-gradient(circle, hsl(160 84% 42% / 0.2) 0%, transparent 68%);
+  background: radial-gradient(circle, rgba(217, 101, 72, 0.16) 0%, transparent 68%);
 }
 
 .dark .radial-glow-teal {
-  background: radial-gradient(circle, hsl(173 80% 42% / 0.16) 0%, transparent 68%);
+  background: radial-gradient(circle, rgba(31, 110, 104, 0.22) 0%, transparent 68%);
 }
 
-/* Good score subtle glow & confirmed allergen red pulse */
+/* Good score subtle mint glow & confirmed allergen rose pulse */
 .score-good-glow {
   box-shadow:
-    0 0 0 1px hsl(158 76% 40% / 0.2),
-    0 12px 36px -8px hsl(158 76% 42% / 0.28);
+    0 0 0 1px #CEEAD6,
+    0 10px 24px -8px rgba(19, 115, 51, 0.18);
 }
 
 .dark .score-good-glow {
   box-shadow:
-    0 0 0 1px hsl(158 76% 52% / 0.3),
-    0 14px 40px -10px hsl(158 76% 46% / 0.4);
+    0 0 0 1px hsl(142 52% 48% / 0.28),
+    0 12px 28px -10px hsl(142 52% 44% / 0.28);
 }
 
 @keyframes allergenAlertPulse {
   0%, 100% {
     box-shadow:
-      0 0 0 0 hsl(0 78% 55% / 0.28),
-      0 6px 22px -6px hsl(0 78% 55% / 0.18);
+      0 0 0 0 rgba(197, 34, 31, 0.20),
+      0 6px 20px -6px rgba(197, 34, 31, 0.12);
   }
   50% {
     box-shadow:
-      0 0 0 6px hsl(0 78% 55% / 0),
-      0 8px 26px -4px hsl(0 78% 55% / 0.28);
+      0 0 0 6px rgba(197, 34, 31, 0),
+      0 8px 24px -4px rgba(197, 34, 31, 0.20);
   }
 }
 
@@ -299,37 +334,41 @@ html.a11y-large-text {
 
 /* Accessibility Mode 2: High Contrast */
 html.a11y-high-contrast {
-  --background: 0 0% 100%;
-  --foreground: 160 45% 4%;
+  --background: 36 35% 96%;
+  --foreground: 23 20% 8%;
   --card: 0 0% 100%;
-  --card-foreground: 160 45% 4%;
-  --muted: 150 18% 92%;
-  --muted-foreground: 160 32% 18%;
-  --border: 160 40% 10% / 0.38;
-  --input: 160 40% 10% / 0.48;
-  --primary: 160 92% 26%;
+  --card-foreground: 23 20% 8%;
+  --muted: 30 16% 92%;
+  --muted-foreground: 21 15% 20%;
+  --border: 24 25% 54%;
+  --input: 24 25% 48%;
+  --primary: 12 68% 38%;
+  --primary-text: 12 72% 30%;
   --primary-foreground: 0 0% 100%;
-  --safe: 160 92% 24%;
-  --caution: 32 95% 32%;
-  --harmful: 0 84% 38%;
-  --ring: 160 96% 24%;
+  --teal: 175 68% 20%;
+  --safe: 140 82% 20%;
+  --caution: 30 96% 28%;
+  --harmful: 1 84% 34%;
+  --ring: 175 72% 22%;
 }
 
 html.dark.a11y-high-contrast {
-  --background: 0 0% 2%;
-  --foreground: 0 0% 100%;
-  --card: 160 25% 6%;
-  --card-foreground: 0 0% 100%;
-  --muted: 160 22% 12%;
-  --muted-foreground: 150 25% 88%;
-  --border: 150 35% 96% / 0.42;
-  --input: 150 35% 96% / 0.52;
-  --primary: 158 92% 54%;
-  --primary-foreground: 0 0% 0%;
-  --safe: 155 90% 56%;
-  --caution: 42 98% 64%;
-  --harmful: 0 92% 68%;
-  --ring: 158 96% 62%;
+  --background: 24 14% 4%;
+  --foreground: 36 50% 98%;
+  --card: 24 12% 8%;
+  --card-foreground: 36 50% 98%;
+  --muted: 24 12% 14%;
+  --muted-foreground: 32 30% 86%;
+  --border: 28 24% 44%;
+  --input: 28 24% 52%;
+  --primary: 14 78% 66%;
+  --primary-text: 16 86% 76%;
+  --primary-foreground: 24 20% 6%;
+  --teal: 173 66% 58%;
+  --safe: 142 74% 56%;
+  --caution: 42 96% 64%;
+  --harmful: 4 88% 68%;
+  --ring: 173 72% 62%;
 }
 
 html.a11y-high-contrast :focus-visible {

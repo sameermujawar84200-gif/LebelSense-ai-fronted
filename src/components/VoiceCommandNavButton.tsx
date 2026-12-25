@@ -68,14 +68,14 @@ export function VoiceCommandNavButton() {
           role="status"
           aria-live="polite"
           data-testid="voice-command-status"
-          className="absolute right-0 top-11 z-50 w-72 rounded-xl border border-primary/30 bg-card p-2.5 text-xs font-medium text-safe-foreground shadow-[var(--shadow-soft-lg)]"
+          className="absolute right-0 top-11 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-primary/30 bg-card p-2.5 text-xs font-medium text-safe-foreground shadow-[var(--shadow-soft-lg)]"
         >
           {voice.listening ? voice.transcript || t('nav.voiceCmdListening') : statusMessage}
         </div>
       )}
 
       {voice.errorType && !voice.listening && (
-        <div className="absolute right-0 top-11 z-50 w-80 max-w-[90vw] rounded-xl border border-border bg-card p-1.5 shadow-[var(--shadow-soft-lg)]">
+        <div className="absolute right-0 top-11 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-card p-1.5 shadow-[var(--shadow-soft-lg)]">
           <VoiceStatusBanner
             listening={false}
             transcript=""

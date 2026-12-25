@@ -100,7 +100,7 @@ export function VoiceStatusBanner({
             : errorType === 'audio-capture'
               ? t('voice.errNoMic')
               : errorType === 'network'
-                ? t('voice.errNetwork')
+                ? t('qaErrors.voiceOffline')
                 : t('voice.errGeneric');
 
   const currentHref = typeof window !== 'undefined' ? window.location.href : '/';

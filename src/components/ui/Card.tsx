@@ -3,19 +3,19 @@ import { forwardRef, HTMLAttributes, ReactNode } from 'react';
 import { cn } from '../../lib/utils';
 
 export const cardVariants = cva(
-  'rounded-[24px] border border-border transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
+  'rounded-2xl border border-[#E5D9CC] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] dark:border-border',
   {
     variants: {
       tone: {
         default: 'bg-card text-card-foreground card-soft-shadow',
-        subtle: 'bg-muted/60 text-card-foreground',
+        subtle: 'bg-[#F9F7F5] text-card-foreground dark:bg-secondary',
         emerald:
-          'border-primary/20 bg-gradient-to-br from-emerald-50/90 via-teal-50/40 to-white text-card-foreground card-soft-shadow dark:from-emerald-950/45 dark:via-teal-950/25 dark:to-card',
+          'border-[#C5DFDC] bg-gradient-to-br from-[#EDF6F5] via-[#F9F7F5] to-white text-card-foreground card-soft-shadow dark:border-border dark:from-[#162927] dark:via-[#1B2220] dark:to-card',
         glass:
-          'bg-card/80 text-card-foreground backdrop-blur-xl card-soft-shadow',
+          'bg-card/90 text-card-foreground backdrop-blur-md card-soft-shadow',
       },
       interactive: {
-        true: 'hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-[var(--shadow-soft-hover)]',
+        true: 'hover:-translate-y-1 hover:border-[#1F6E68]/45 hover:shadow-[var(--shadow-soft-hover)]',
         false: '',
       },
     },

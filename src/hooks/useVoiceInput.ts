@@ -119,6 +119,10 @@ export function useVoiceInput({
       setErrorType('unsupported');
       return;
     }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setErrorType('network');
+      return;
+    }
 
     stopListening();
     const attemptId = ++startAttemptRef.current;

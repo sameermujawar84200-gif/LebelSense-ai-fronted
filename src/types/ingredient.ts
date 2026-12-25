@@ -12,6 +12,124 @@ export type HealthGoalMode = 'balanced' | 'weightLoss' | 'diabetic' | 'kids' | '
 
 export type ImageSourceType = 'user-upload' | 'openfoodfacts' | 'demo' | 'placeholder';
 
+export type ProductCategory = 'food' | 'cosmetics' | 'supplements';
+
+export type SkinTypeKey =
+  | 'normal'
+  | 'oily'
+  | 'dry'
+  | 'sensitive'
+  | 'combination'
+  | 'acneProne';
+
+export type CosmeticAllergyKey =
+  | 'fragrance'
+  | 'parabens'
+  | 'sulfates'
+  | 'essentialOils'
+  | 'formaldehydeReleasers'
+  | 'dryingAlcohol'
+  | 'silicones'
+  | 'lanolin'
+  | 'dyes';
+
+export type CosmeticFlagKey =
+  | 'parabens'
+  | 'sulfates'
+  | 'fragrance'
+  | 'allergen'
+  | 'formaldehydeReleaser'
+  | 'dryingAlcohol'
+  | 'silicone'
+  | 'comedogenic'
+  | 'dye';
+
+export type IngredientRiskLevel = 'low' | 'moderate' | 'high';
+
+export interface CosmeticIngredientEntry {
+  name: string;
+  aliases: string[];
+  purpose: string;
+  concern: string;
+  riskLevel: IngredientRiskLevel;
+  allergen: boolean;
+  sourceUrl: string;
+  verified: boolean;
+  alternativeNames?: string[];
+  inciCode?: string;
+  category: string;
+  safetyLevel: FssaiSafetyLevel;
+  flags?: CosmeticFlagKey[];
+  allergenTags?: CosmeticAllergyKey[];
+  avoidForSkinTypes?: SkinTypeKey[];
+  goodForSkinTypes?: SkinTypeKey[];
+  warnings?: string;
+  source?: string;
+  lastReviewed?: string;
+  note: string;
+}
+
+export interface CosmeticFlagSummary {
+  hasParabens: boolean;
+  hasSulfates: boolean;
+  hasFragrance: boolean;
+  parabens: string[];
+  sulfates: string[];
+  fragranceTerms: string[];
+  commonAllergens: string[];
+  skinTypeWarnings: Array<{ ingredient: string; skinType: SkinTypeKey; reason: string }>;
+  allergyConflicts: Array<{ allergy: CosmeticAllergyKey; matchedIngredients: string[] }>;
+}
+
+export type SupplementTag =
+  | 'caffeine'
+  | 'addedSugar'
+  | 'sweetener'
+  | 'artificialSweetener'
+  | 'naturalSweetener'
+  | 'protein'
+  | 'electrolyte'
+  | 'aminoAcid'
+  | 'color'
+  | 'preservative'
+  | 'filler'
+  | 'stimulant';
+
+export interface SupplementIngredientEntry {
+  name: string;
+  aliases: string[];
+  purpose: string;
+  concern: string;
+  riskLevel: IngredientRiskLevel;
+  allergen: boolean;
+  sourceUrl: string;
+  verified: boolean;
+  alternativeNames?: string[];
+  code?: string;
+  category: string;
+  safetyLevel: FssaiSafetyLevel;
+  tags?: SupplementTag[];
+  warnings?: string;
+  source?: string;
+  lastReviewed?: string;
+  note: string;
+}
+
+export interface SupplementFacts {
+  servingSize?: string;
+  caffeineMgPerServing?: number | null;
+  addedSugarGPerServing?: number | null;
+  totalSugarGPerServing?: number | null;
+  sweetenersDetected: string[];
+  artificialSweeteners: string[];
+  naturalSweeteners: string[];
+  proteinGPerServing?: number | null;
+  caloriesPerServing?: number | null;
+  sodiumMgPerServing?: number | null;
+  missingFields: string[];
+  disclaimer: string;
+}
+
 export interface FssaiAdditive {
   name: string;
   alternativeNames?: string[];
@@ -93,6 +211,8 @@ export interface FamilyMemberProfile {
   allergies: AllergenKey[];
   diets: DietPreferenceKey[];
   healthGoal: HealthGoalMode;
+  skinType?: SkinTypeKey;
+  cosmeticAllergies?: CosmeticAllergyKey[];
 }
 
 export interface UserProfilePreferences {
@@ -101,6 +221,8 @@ export interface UserProfilePreferences {
   healthGoal?: HealthGoalMode;
   activeMemberId?: string;
   familyMembers?: FamilyMemberProfile[];
+  skinType?: SkinTypeKey;
+  cosmeticAllergies?: CosmeticAllergyKey[];
   updatedAt: string;
 }
 
@@ -274,6 +396,9 @@ export interface ProductAnalysis {
   countriesTags?: string[];
   offIngredientsText?: string;
   offVerification?: OffVerificationSummary;
+  productCategory?: ProductCategory;
+  cosmeticFlags?: CosmeticFlagSummary;
+  supplementFacts?: SupplementFacts;
 }
 
 export interface VerificationCheckItem {
@@ -332,6 +457,9 @@ export interface ExtractedLabelData {
   countriesTags?: string[];
   offIngredientsText?: string;
   fssaiLicense?: string;
+  productCategory?: ProductCategory;
+  supplementCaffeineMg?: number | null;
+  supplementAddedSugarG?: number | null;
 }
 
 export interface IngredientExplanation {

@@ -3,10 +3,12 @@ import {
   HealthGoalMode,
   NutritionMetric,
   ProductAnalysis,
+  ProductCategory,
   SafetyLevel,
   UserProfilePreferences,
 } from '../types/ingredient';
 import { calculateSafetyBreakdown, detectAllergenAlerts, getScoreCategory } from './analysisLogic';
+import { scoreProductByCategory } from './categoryScoring';
 import {
   CORE_NUTRITION_KEYS,
   normalizeNutritionMetrics,
@@ -14,12 +16,30 @@ import {
 } from './nutritionNormalization';
 import { calculateExplainableScore } from './score';
 
+export function getProductCategory(product: Pick<ProductAnalysis, 'productCategory'>): ProductCategory {
+  return product.productCategory ?? 'food';
+}
+
+export function canCompareProducts(products: Array<Pick<ProductAnalysis, 'productCategory'>>): boolean {
+  if (products.length <= 1) return true;
+  const first = getProductCategory(products[0]);
+  return products.every((p) => getProductCategory(p) === first);
+}
+
+export function filterComparableProducts(
+  items: ProductAnalysis[],
+  category: ProductCategory
+): ProductAnalysis[] {
+  return items.filter((item) => getProductCategory(item) === category);
+}
+
 export interface HistoryFilterOptions {
   query: string;
   scoreFilter: 'all' | 'good' | 'moderate' | 'poor';
   safetyFilter: 'all' | 'safeOnly' | 'hasCaution' | 'hasHarmful';
   dateFilter: 'all' | '7d' | '30d';
   favoritesOnly: boolean;
+  categoryFilter?: 'all' | ProductCategory;
 }
 
 export function filterAndSortHistory(
@@ -38,6 +58,14 @@ export function filterAndSortHistory(
   return items
     .filter((item) => {
       if (options.favoritesOnly && !item.isFavorite) return false;
+
+      if (
+        options.categoryFilter &&
+        options.categoryFilter !== 'all' &&
+        getProductCategory(item) !== options.categoryFilter
+      ) {
+        return false;
+      }
 
       if (q) {
         const matchesText =
@@ -136,6 +164,9 @@ export function compareMultipleProducts(
   const allergenConflictsByProduct: Record<string, AllergenAlertItem[]> = {};
   const goalScores: Record<string, number> = {};
 
+  const activeCategory: ProductCategory = getProductCategory(products[0]);
+  const isFood = activeCategory === 'food';
+
   for (const p of products) {
     harmfulCounts[p.id] = p.ingredients.filter((i) => i.safetyLevel === 'harmful').length;
     const normalized = normalizeNutritionMetrics(p.nutrition, {
@@ -159,18 +190,24 @@ export function compareMultipleProducts(
     }
     per100gByProduct[p.id] = map;
 
-    allergenConflictsByProduct[p.id] = profile ? detectAllergenAlerts(p, profile) : [];
+    allergenConflictsByProduct[p.id] = isFood && profile ? detectAllergenAlerts(p, profile) : [];
 
     goalScores[p.id] = profile
-      ? calculateExplainableScore(p.ingredients, normalized.metrics, p.claims, goal, {
-          servingSize: p.servingSize,
-          fssaiLicense: p.fssaiLicense,
-          isEstimatedFromFront: p.isEstimatedFromFront,
-          labelQualityIssue: p.labelQualityIssue,
-          analysisSource: p.analysisSource,
-          rawIngredientsText: p.rawIngredientsText,
-          nutritionBasis: p.nutritionBasis,
-        }).score
+      ? isFood
+        ? calculateExplainableScore(p.ingredients, normalized.metrics, p.claims, goal, {
+            servingSize: p.servingSize,
+            fssaiLicense: p.fssaiLicense,
+            isEstimatedFromFront: p.isEstimatedFromFront,
+            labelQualityIssue: p.labelQualityIssue,
+            analysisSource: p.analysisSource,
+            rawIngredientsText: p.rawIngredientsText,
+            nutritionBasis: p.nutritionBasis,
+          }).score
+        : scoreProductByCategory(p, {
+            goal,
+            skinType: profile.skinType,
+            cosmeticAllergies: profile.cosmeticAllergies,
+          }).score
       : p.healthScore;
   }
 
@@ -291,7 +328,33 @@ export function compareMultipleProducts(
 
   const recommendedId: string | 'tie' = recTie ? 'tie' : recTop.id;
   let recommendationReason = '';
-  if (allConflict) {
+  if (!isFood) {
+    if (recTie) {
+      recommendationReason =
+        activeCategory === 'cosmetics'
+          ? 'Close match based on flagged irritants and your skin profile. Compare parabens, sulfates, and fragrance terms.'
+          : 'Close match on label transparency. Compare caffeine, added sugar, and sweeteners per serving (informational only, not dosage advice).';
+    } else if (activeCategory === 'cosmetics') {
+      const f = recTop.cosmeticFlags;
+      const flagsList = [
+        f?.hasParabens ? 'parabens' : null,
+        f?.hasSulfates ? 'sulfates' : null,
+        f?.hasFragrance ? 'fragrance' : null,
+      ].filter(Boolean);
+      recommendationReason = `${recTop.name} scores higher (${goalScores[recTop.id]}/100, ${harmfulCounts[recTop.id]} high-concern ingredient(s), ${flagsList.length > 0 ? `flags: ${flagsList.join(', ')}` : 'no parabens, sulfates, or fragrance detected'}).`;
+    } else {
+      const s = recTop.supplementFacts;
+      const caffNote =
+        s?.caffeineMgPerServing !== null && s?.caffeineMgPerServing !== undefined
+          ? `${s.caffeineMgPerServing} mg caffeine/serving`
+          : 'caffeine not listed on pack';
+      const sugNote =
+        s?.addedSugarGPerServing !== null && s?.addedSugarGPerServing !== undefined
+          ? `${s.addedSugarGPerServing} g added sugar/serving`
+          : 'added sugar not listed on pack';
+      recommendationReason = `${recTop.name} leads on label transparency (${goalScores[recTop.id]}/100, ${caffNote}, ${sugNote}). Informational only — no dosage or medical advice.`;
+    }
+  } else if (allConflict) {
     recommendationReason =
       'Warning: all compared products trigger conflicts with your saved allergy or diet profile. Avoid them or verify the physical pack.';
   } else if (recTie) {
@@ -312,9 +375,42 @@ export function compareMultipleProducts(
     recommendationReason = `${recTop.name} fits your ${GOAL_LABEL[goal]} goal best (estimate ${goalScores[recTop.id]}/100, ${harmfulCounts[recTop.id]} harmful additive(s), ${sugarNote}).${conflictNote}`;
   }
 
-  // Plain-language key difference bullets based on per-100 g nutrition, ingredients & allergens
+  // Plain-language key difference bullets
   const differenceBullets: string[] = [];
-  if (products.length >= 2) {
+  if (products.length >= 2 && !isFood) {
+    if (activeCategory === 'cosmetics') {
+      const flagSummary = products.map((p) => {
+        const f = p.cosmeticFlags;
+        const hits = [
+          f?.hasParabens ? 'parabens' : null,
+          f?.hasSulfates ? 'sulfates' : null,
+          f?.hasFragrance ? 'fragrance' : null,
+        ].filter(Boolean);
+        return `${p.name}: ${hits.length > 0 ? hits.join(', ') : 'none of paraben/sulfate/fragrance'}`;
+      });
+      differenceBullets.push(`Key cosmetic flags — ${flagSummary.join(' vs ')}.`);
+      const skinDiff = products.map(
+        (p) => `${p.name}: ${p.cosmeticFlags?.skinTypeWarnings.length ?? 0} skin-type caution(s)`
+      );
+      differenceBullets.push(`Skin-type cautions — ${skinDiff.join(' vs ')}.`);
+    } else {
+      const caffSummary = products.map((p) => {
+        const c = p.supplementFacts?.caffeineMgPerServing;
+        return `${p.name}: ${c !== null && c !== undefined ? `${c} mg` : 'not available on the pack'}`;
+      });
+      differenceBullets.push(`Caffeine per serving — ${caffSummary.join(' vs ')}.`);
+      const sugSummary = products.map((p) => {
+        const s = p.supplementFacts?.addedSugarGPerServing;
+        return `${p.name}: ${s !== null && s !== undefined ? `${s} g` : 'not available on the pack'}`;
+      });
+      differenceBullets.push(`Added sugar per serving — ${sugSummary.join(' vs ')}.`);
+      const swSummary = products.map((p) => {
+        const sw = p.supplementFacts?.sweetenersDetected || [];
+        return `${p.name}: ${sw.length > 0 ? sw.join(', ') : 'none detected'}`;
+      });
+      differenceBullets.push(`Sweeteners — ${swSummary.join(' vs ')}.`);
+    }
+  } else if (products.length >= 2) {
     const nutrientUnits: Partial<Record<NutritionMetric['key'], { label: string; unit: string; lowerBetter: boolean }>> = {
       sugar: { label: 'Sugar', unit: 'g', lowerBetter: true },
       sodium: { label: 'Sodium', unit: 'mg', lowerBetter: true },
@@ -374,8 +470,11 @@ export function compareMultipleProducts(
   }
 
   const topSugarPer100 = per100gByProduct[top.id]?.sugar;
-  const fallbackVerdict =
-    winnerId === 'tie'
+  const fallbackVerdict = !isFood
+    ? winnerId === 'tie'
+      ? `Closely matched at ${top.healthScore}/100; compare flagged ingredients and pack details.`
+      : `${top.name} leads at ${top.healthScore}/100 with ${harmfulCounts[top.id]} high-concern ingredient(s).`
+    : winnerId === 'tie'
       ? `Matched overall nutritional balance (${top.healthScore}/100); review personal allergen tags before choosing.`
       : `${top.name} leads at ${top.healthScore}/100 with ${harmfulCounts[top.id]} harmful additive(s) and ${
           topSugarPer100 !== null && topSugarPer100 !== undefined

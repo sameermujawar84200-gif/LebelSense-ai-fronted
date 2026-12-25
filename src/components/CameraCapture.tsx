@@ -36,6 +36,8 @@ export function CameraCapture({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const inFlightRef = useRef(false);
+  const liveErrorCountRef = useRef(0);
+  const autoStartedRef = useRef(false);
 
   const [active, setActive] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -46,6 +48,7 @@ export function CameraCapture({
   const [lastDetection, setLastDetection] = useState<VisionFrameDetection | null>(null);
   const [focusRing, setFocusRing] = useState<{ x: number; y: number; key: number } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
   const stopCamera = useCallback(() => {
     setLiveScan(false);
@@ -66,6 +69,17 @@ export function CameraCapture({
   const startCamera = useCallback(
     async (requestedFacing: 'environment' | 'user' = facingMode) => {
       setErrorMsg(null);
+      setNoticeMsg(null);
+      liveErrorCountRef.current = 0;
+
+      const isLocalhost =
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+      if (typeof window !== 'undefined' && !window.isSecureContext && !isLocalhost) {
+        setErrorMsg(t('qaErrors.cameraInsecure'));
+        return;
+      }
+
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setErrorMsg(t('scan.cameraFallbackDesc'));
         return;
@@ -124,6 +138,14 @@ export function CameraCapture({
             : '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
           setErrorMsg(t('systemCheck.cameraDenied'));
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          setErrorMsg(t('qaErrors.cameraNotFound'));
+        } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+          setErrorMsg(t('qaErrors.cameraInUse'));
+        } else if (name === 'OverconstrainedError') {
+          setErrorMsg(t('qaErrors.cameraOverconstrained'));
+        } else if (name === 'SecurityError') {
+          setErrorMsg(t('qaErrors.cameraInsecure'));
         } else {
           setErrorMsg(t('scan.cameraFallbackDesc'));
         }
@@ -134,19 +156,22 @@ export function CameraCapture({
   );
 
   useEffect(() => {
-    if (autoStart) {
+    if (autoStart && !autoStartedRef.current) {
+      autoStartedRef.current = true;
       void startCamera(facingMode);
     }
     return () => {
       stopCamera();
     };
-  }, [autoStart, stopCamera]);
+  }, [autoStart, facingMode, startCamera, stopCamera]);
 
   const grabCompressedFrame = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || !active) return null;
-    const width = video.videoWidth || 960;
-    const height = video.videoHeight || 600;
+    if (!video || !active || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      return null;
+    }
+    const width = video.videoWidth;
+    const height = video.videoHeight;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -157,13 +182,20 @@ export function CameraCapture({
     return compressImageToJpeg(rawDataUrl, 1600, 0.85);
   }, [active]);
 
-  // 1.5s Live Scan Polling
+  // 1.5s Live Scan Polling (pauses automatically when offline or after repeated failures)
   useEffect(() => {
     if (!active || !liveScan || !enableSmartScan) return;
 
     let cancelled = false;
+    liveErrorCountRef.current = 0;
+
     const runTick = async () => {
       if (cancelled || inFlightRef.current) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setLiveScan(false);
+        setNoticeMsg(t('qaErrors.cameraLivePausedOffline'));
+        return;
+      }
       inFlightRef.current = true;
       setIsDetectingFrame(true);
       try {
@@ -171,11 +203,22 @@ export function CameraCapture({
         if (!compressed || cancelled) return;
         const detection = await detectCameraFrame(compressed.base64, compressed.mimeType, 'live');
         if (!cancelled) {
+          liveErrorCountRef.current = 0;
+          setNoticeMsg(null);
           setLastDetection(detection);
           onLiveDetection?.(detection, compressed.previewDataUrl);
         }
       } catch (err) {
         console.error('[LabelSense LiveScan] Tick error:', err);
+        liveErrorCountRef.current += 1;
+        if (!cancelled && liveErrorCountRef.current >= 2) {
+          setLiveScan(false);
+          setNoticeMsg(
+            typeof navigator !== 'undefined' && !navigator.onLine
+              ? t('qaErrors.cameraLivePausedOffline')
+              : t('qaErrors.cameraLivePausedErrors')
+          );
+        }
       } finally {
         inFlightRef.current = false;
         if (!cancelled) {
@@ -193,7 +236,7 @@ export function CameraCapture({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [active, liveScan, enableSmartScan, grabCompressedFrame, onLiveDetection]);
+  }, [active, liveScan, enableSmartScan, grabCompressedFrame, onLiveDetection, t]);
 
   const handleToggleCamera = () => {
     const next = facingMode === 'environment' ? 'user' : 'environment';
@@ -214,6 +257,7 @@ export function CameraCapture({
       setTorchOn(nextTorch);
     } catch (err) {
       console.error('[LabelSense Camera] Torch constraint failed:', err);
+      setNoticeMsg(t('qaErrors.cameraTorchUnavailable'));
     }
   };
 
@@ -239,9 +283,14 @@ export function CameraCapture({
   const handleCaptureFrame = async () => {
     const video = videoRef.current;
     if (!video || !active) return;
+    if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      setNoticeMsg(t('qaErrors.cameraNotReady'));
+      return;
+    }
+    setNoticeMsg(null);
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 960;
-    canvas.height = video.videoHeight || 600;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -259,7 +308,7 @@ export function CameraCapture({
     <div className="space-y-4">
       <div
         onClick={handleTapToFocus}
-        className="relative aspect-[16/10] w-full cursor-crosshair overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 dark:border-slate-800"
+        className="relative aspect-[16/10] w-full cursor-crosshair overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 dark:border-border"
       >
         <video
           ref={videoRef}
@@ -272,11 +321,11 @@ export function CameraCapture({
         {/* Framing guide overlay with corner brackets & laser line */}
         {active && (
           <div className="pointer-events-none absolute inset-4 sm:inset-6">
-            <div className="relative h-full w-full rounded-xl border border-emerald-400/35">
-              <span className="absolute -left-0.5 -top-0.5 h-5 w-5 rounded-tl-lg border-l-2 border-t-2 border-emerald-400" />
-              <span className="absolute -right-0.5 -top-0.5 h-5 w-5 rounded-tr-lg border-r-2 border-t-2 border-emerald-400" />
-              <span className="absolute -bottom-0.5 -left-0.5 h-5 w-5 rounded-bl-lg border-b-2 border-l-2 border-emerald-400" />
-              <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-br-lg border-b-2 border-r-2 border-emerald-400" />
+            <div className="relative h-full w-full rounded-xl border border-[#E07A5F]/45">
+              <span className="absolute -left-0.5 -top-0.5 h-5 w-5 rounded-tl-lg border-l-2 border-t-2 border-[#E07A5F]" />
+              <span className="absolute -right-0.5 -top-0.5 h-5 w-5 rounded-tr-lg border-r-2 border-t-2 border-[#E07A5F]" />
+              <span className="absolute -bottom-0.5 -left-0.5 h-5 w-5 rounded-bl-lg border-b-2 border-l-2 border-[#E07A5F]" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-5 w-5 rounded-br-lg border-b-2 border-r-2 border-[#E07A5F]" />
               <div className="animate-laser-sweep h-0.5 w-full bg-primary shadow-[0_0_12px_hsl(160_84%_39%)]" />
             </div>
           </div>
@@ -303,7 +352,7 @@ export function CameraCapture({
                 statusInfo?.tone === 'amber'
                   ? 'border-amber-400/70 bg-amber-950/80 text-amber-100'
                   : statusInfo?.tone === 'emerald'
-                    ? 'border-emerald-400/70 bg-emerald-950/85 text-emerald-100'
+                    ? 'border-[#E07A5F]/70 bg-emerald-950/85 text-emerald-100'
                     : 'border-slate-500/50 bg-slate-900/80 text-slate-100'
               }`}
             >
@@ -351,6 +400,25 @@ export function CameraCapture({
           </div>
         )}
       </div>
+
+      {/* Friendly Camera Notice (torch/live-scan pause/warming up) */}
+      {noticeMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="camera-notice-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FEEFC3] bg-[#FEF7E0] px-3.5 py-2.5 text-xs font-medium text-[#B06000]"
+        >
+          <span>{noticeMsg}</span>
+          <button
+            type="button"
+            onClick={() => setNoticeMsg(null)}
+            className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-semibold underline hover:no-underline"
+          >
+            {t('explainer.closeLabel')}
+          </button>
+        </div>
+      )}
 
       {/* Camera Action Toolbar */}
       <div className="flex flex-wrap items-center gap-2.5">
@@ -439,7 +507,7 @@ export function CameraCapture({
         <details
           open
           data-testid="dev-vision-debug"
-          className="rounded-xl border border-slate-200 bg-slate-50/90 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300"
+          className="rounded-xl border border-slate-200 bg-slate-50/90 p-3 text-xs text-slate-700 dark:border-border dark:bg-slate-900/70 dark:text-slate-300"
         >
           <summary className="flex cursor-pointer items-center gap-1.5 font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-400">
             <Bug className="h-3.5 w-3.5 text-primary" aria-hidden="true" />

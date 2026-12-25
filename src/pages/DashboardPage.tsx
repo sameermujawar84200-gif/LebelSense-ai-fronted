@@ -35,6 +35,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { CategoryFilterValue, CategoryTabs } from '../components/CategoryTabs';
 import { IngredientBadge } from '../components/IngredientBadge';
 import { ProductImage } from '../components/ProductImage';
 import { Badge, Card, CountUpNumber, Input, Select } from '../components/ui';
@@ -53,7 +54,11 @@ import {
   loadDailyIntakeLog,
   removeIntakeEntry,
 } from '../utils/extraFeatures';
-import { computeDashboardAnalytics, getDashboardProductHighlights } from '../utils/phase3Logic';
+import {
+  computeDashboardAnalytics,
+  getDashboardProductHighlights,
+  getProductCategory,
+} from '../utils/phase3Logic';
 
 interface DashboardPageProps {
   history: ProductAnalysis[];
@@ -238,8 +243,28 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
     [query, category, safetyFilter]
   );
 
-  const analytics = useMemo(() => computeDashboardAnalytics(history), [history]);
-  const highlights = useMemo(() => getDashboardProductHighlights(history, 4), [history]);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterValue>('all');
+
+  const categoryCounts = useMemo(
+    () => ({
+      all: history.length,
+      food: history.filter((item) => getProductCategory(item) === 'food').length,
+      cosmetics: history.filter((item) => getProductCategory(item) === 'cosmetics').length,
+      supplements: history.filter((item) => getProductCategory(item) === 'supplements').length,
+    }),
+    [history]
+  );
+
+  const filteredHistory = useMemo(
+    () =>
+      categoryFilter === 'all'
+        ? history
+        : history.filter((item) => getProductCategory(item) === categoryFilter),
+    [history, categoryFilter]
+  );
+
+  const analytics = useMemo(() => computeDashboardAnalytics(filteredHistory), [filteredHistory]);
+  const highlights = useMemo(() => getDashboardProductHighlights(filteredHistory, 4), [filteredHistory]);
   const todayIntake = useMemo(
     () => computeTodayIntakeTotals(intakeEntries),
     [intakeEntries]
@@ -287,7 +312,7 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-gradient-to-br from-emerald-500/18 to-teal-400/12 blur-3xl"
+          className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-gradient-to-br from-[#E07A5F]/18 to-[#FCEEE3]/45 blur-3xl"
         />
         <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
           <div className="max-w-2xl">
@@ -334,6 +359,16 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
         </div>
       </Card>
 
+      {/* Category Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <CategoryTabs
+          value={categoryFilter}
+          onChange={setCategoryFilter}
+          includeAll
+          counts={categoryCounts}
+        />
+      </div>
+
       {/* Executive KPI Stat Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card interactive className="flex flex-col justify-between p-5">
@@ -343,10 +378,10 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
                 {t('dashboard.kpiTotalScans')}
               </p>
               <p className="mt-2 font-display text-3xl font-extrabold text-foreground tabular-nums">
-                <CountUpNumber target={history.length} />
+                <CountUpNumber target={filteredHistory.length} />
               </p>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C5DFDC] bg-[#E6F2F1] text-[#1F6E68] dark:border-[#2E5D58] dark:bg-[#17302E] dark:text-[#7CD0C8]">
               <ScanLine className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
             </span>
           </div>
@@ -370,7 +405,7 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
                 <span className="text-sm font-semibold text-muted-foreground">/100</span>
               </p>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-teal-500/12 text-teal-700 dark:text-teal-300">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#C5DFDC] bg-[#E6F2F1] text-[#1F6E68] dark:border-[#2E5D58] dark:bg-[#17302E] dark:text-[#7CD0C8]">
               <Gauge className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
             </span>
           </div>
@@ -427,7 +462,8 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
         </Card>
       </div>
 
-      {/* Today's Daily Intake Progress Rings */}
+      {/* Today's Daily Intake Progress Rings (Food scope) */}
+      {(categoryFilter === 'all' || categoryFilter === 'food') && (
       <Card className="p-6" data-testid="daily-intake-card">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -521,6 +557,7 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
           </div>
         )}
       </Card>
+      )}
 
       {/* Analytics Bento Grid */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -617,7 +654,7 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
             {t('dashboard.chartRatioDesc')}
           </p>
 
-          {history.length === 0 ? (
+          {filteredHistory.length === 0 ? (
             <div className="mt-4">
               <ChartEmptyIllustration message={t('dashboard.chartEmptyState')} />
             </div>

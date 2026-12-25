@@ -21,12 +21,12 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'LabelSense — AI Food Ingredient & FSSAI Analyzer',
+          name: 'LabelSense — Food, Cosmetics & Supplements Ingredient Analysis',
           short_name: 'LabelSense',
           description:
-            'Scan packaged food labels to decode FSSAI INS additives, hidden sugars, nutrition facts, and personalized allergens in English, Hindi, and Marathi.',
-          theme_color: '#047857',
-          background_color: '#F8FAF8',
+            'Scan labels across Food, Cosmetics, and Supplements to understand ingredients, allergens, skin flags, and nutrition details in English, Hindi, and Marathi.',
+          theme_color: '#D96548',
+          background_color: '#F5EFE6',
           display: 'standalone',
           start_url: '/',
           scope: '/',

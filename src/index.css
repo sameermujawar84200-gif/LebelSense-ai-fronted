@@ -4,7 +4,7 @@
 
 @theme inline {
   --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
-  --font-sans: "Inter", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-sans: "DM Sans", "Noto Sans Devanagari", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-background: hsl(var(--background));
@@ -14,7 +14,12 @@
   --color-popover: hsl(var(--popover));
   --color-popover-foreground: hsl(var(--popover-foreground));
   --color-primary: hsl(var(--primary));
+  --color-primary-hover: hsl(var(--primary-hover));
+  --color-primary-text: hsl(var(--primary-text));
   --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-teal-brand: hsl(var(--teal));
+  --color-teal-soft: hsl(var(--teal-soft));
+  --color-teal-border: hsl(var(--teal-border));
   --color-secondary: hsl(var(--secondary));
   --color-secondary-foreground: hsl(var(--secondary-foreground));
   --color-accent: hsl(var(--accent));
@@ -29,24 +34,32 @@
 
   --color-safe: hsl(var(--safe));
   --color-safe-soft: hsl(var(--safe-soft));
+  --color-safe-border: hsl(var(--safe-border));
   --color-safe-foreground: hsl(var(--safe-foreground));
   --color-caution: hsl(var(--caution));
   --color-caution-soft: hsl(var(--caution-soft));
+  --color-caution-border: hsl(var(--caution-border));
   --color-caution-foreground: hsl(var(--caution-foreground));
   --color-harmful: hsl(var(--harmful));
   --color-harmful-soft: hsl(var(--harmful-soft));
+  --color-harmful-border: hsl(var(--harmful-border));
   --color-harmful-foreground: hsl(var(--harmful-foreground));
   --color-unverified: hsl(var(--unverified));
   --color-unverified-soft: hsl(var(--unverified-soft));
+  --color-unverified-border: hsl(var(--unverified-border));
   --color-unverified-foreground: hsl(var(--unverified-foreground));
 
-  --color-emerald-brand: #10b981;
-  --color-emerald-deep: #064e3b;
-  --color-canvas-light: hsl(150 20% 98%);
-  --color-canvas-dark: hsl(160 25% 6%);
-  --color-surface-dark: hsl(160 22% 9%);
+  --color-peach: #D96548;
+  --color-peach-dark: #C45337;
+  --color-peach-soft: #FDECE2;
+  --color-peach-border: #E5D9CC;
+  --color-cream: #F5EFE6;
+  --color-surface-nested: #F9F7F5;
+  --color-espresso: #2B2623;
+  --color-charcoal: #5C534E;
+  --color-forest-teal: #1F6E68;
 
-  --radius-card: 24px;
+  --radius-card: 16px;
   --radius-control: 12px;
   --radius-chip: 9999px;
 }
@@ -61,7 +74,7 @@
   }
 
   body {
-    line-height: 1.6;
+    line-height: 1.65;
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
     -webkit-font-smoothing: antialiased;
@@ -82,21 +95,17 @@
 .health-mesh-bg {
   background-color: hsl(var(--background));
   background-image:
-    radial-gradient(hsl(160 40% 20% / 0.065) 1px, transparent 1px),
-    radial-gradient(60% 55% at 12% 8%, hsl(160 84% 45% / 0.14) 0%, transparent 70%),
-    radial-gradient(50% 50% at 88% 12%, hsl(173 80% 44% / 0.12) 0%, transparent 68%),
-    radial-gradient(45% 40% at 50% 96%, hsl(160 84% 40% / 0.06) 0%, transparent 75%);
-  background-size: 24px 24px, 100% 100%, 100% 100%, 100% 100%;
+    radial-gradient(60% 50% at 50% 0%, rgba(224, 122, 95, 0.10) 0%, transparent 72%),
+    radial-gradient(50% 45% at 12% 10%, rgba(252, 238, 227, 0.72) 0%, transparent 68%),
+    radial-gradient(45% 40% at 88% 8%, rgba(244, 198, 170, 0.22) 0%, transparent 65%);
 }
 
 .dark .health-mesh-bg {
   background-color: hsl(var(--background));
   background-image:
-    radial-gradient(hsl(158 60% 70% / 0.07) 1px, transparent 1px),
-    radial-gradient(60% 54% at 12% 8%, hsl(160 84% 42% / 0.18) 0%, transparent 72%),
-    radial-gradient(48% 48% at 90% 10%, hsl(173 80% 42% / 0.13) 0%, transparent 70%),
-    radial-gradient(45% 40% at 50% 95%, hsl(160 84% 38% / 0.07) 0%, transparent 75%);
-  background-size: 24px 24px, 100% 100%, 100% 100%, 100% 100%;
+    radial-gradient(60% 50% at 50% 0%, rgba(224, 122, 95, 0.14) 0%, transparent 72%),
+    radial-gradient(48% 44% at 12% 8%, rgba(209, 102, 73, 0.10) 0%, transparent 70%),
+    radial-gradient(45% 40% at 90% 10%, rgba(224, 122, 95, 0.08) 0%, transparent 70%);
 }
 
 .card-elevated {

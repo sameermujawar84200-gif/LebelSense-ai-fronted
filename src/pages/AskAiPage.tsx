@@ -20,6 +20,7 @@ import { AnswerAudioTranslateBar } from '../components/AnswerAudioTranslateBar';
 import { MarkdownMessage } from '../components/MarkdownMessage';
 import { Button, Input } from '../components/ui';
 import { VoiceMicButton, VoiceStatusBanner } from '../components/VoiceMicControl';
+import { ALL_EXTRA_DEMO_PRODUCTS } from '../data/categoryMockProducts';
 import { MOCK_PRODUCTS } from '../data/mockProducts';
 import { matchOfflineAskResponse } from '../data/sampleAskQas';
 import { useVoiceInput } from '../hooks/useVoiceInput';
@@ -58,7 +59,7 @@ export function AskAiPage({ history, profile }: AskAiPageProps) {
   const productPool = useMemo(() => {
     const map = new Map<string, ProductAnalysis>();
     for (const item of history) map.set(item.id, item);
-    for (const demo of MOCK_PRODUCTS) {
+    for (const demo of [...MOCK_PRODUCTS, ...ALL_EXTRA_DEMO_PRODUCTS]) {
       if (!map.has(demo.id)) map.set(demo.id, demo);
     }
     return Array.from(map.values());
@@ -303,7 +304,7 @@ export function AskAiPage({ history, profile }: AskAiPageProps) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       const offlineAns =
         matchOfflineAskResponse(trimmed, offlineTargetLang) ||
-        `${t('askPage.offlineDemoBadge')}: Connect to the internet for custom Gemini answers, or try one of the 6 starter questions offline.`;
+        `${t('askPage.offlineDemoBadge')}: ${t('qaErrors.askOfflineFallback')}`;
       const completed = nextWithUser.map((m) =>
         m.id === assistantId ? { ...m, text: offlineAns } : m
       );
@@ -375,7 +376,18 @@ export function AskAiPage({ history, profile }: AskAiPageProps) {
         },
       });
 
-      const resolved = finalText || accumulated;
+      const resolved = (finalText || accumulated).trim();
+      if (!resolved) {
+        setLastFailedPrompt(trimmed);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, text: t('qaErrors.chatEmptyResponse'), isError: true }
+              : m
+          )
+        );
+        return;
+      }
       const finalList = nextWithUser.map((m) =>
         m.id === assistantId ? { ...m, text: resolved } : m
       );
@@ -402,7 +414,7 @@ export function AskAiPage({ history, profile }: AskAiPageProps) {
           const errMsg =
             err instanceof GeminiServiceError
               ? err.message
-              : 'Unable to reach LabelSense AI right now. Please try again.';
+              : t('qaErrors.chatUnavailable');
           setLastFailedPrompt(trimmed);
           setMessages((prev) =>
             prev.map((m) => (m.id === assistantId ? { ...m, text: errMsg, isError: true } : m))
@@ -495,7 +507,7 @@ export function AskAiPage({ history, profile }: AskAiPageProps) {
                       onChange={(e) => setRenameDraft(e.target.value)}
                       autoFocus
                       aria-label={t('askPage.renameBtn')}
-                      className="h-7 min-w-0 flex-1 rounded-lg border border-emerald-400 bg-white px-2 text-xs text-slate-900 dark:bg-[#0B130F] dark:text-slate-100"
+                      className="h-7 min-w-0 flex-1 rounded-lg border border-[#E07A5F] bg-card px-2 text-xs text-slate-900 dark:bg-card dark:text-slate-100"
                     />
                     <button
                       type="submit"
@@ -615,7 +627,7 @@ export function AskAiPage({ history, profile }: AskAiPageProps) {
                       handleAnswerLanguageChange(e.target.value as ChatAnswerLanguage)
                     }
                     data-testid="ask-answer-lang-select"
-                    className="h-9 cursor-pointer rounded-xl border border-border bg-card pl-8 pr-6 text-xs font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-emerald-600 dark:border-slate-700 dark:bg-[#111A15] dark:text-slate-100"
+                    className="h-9 cursor-pointer rounded-xl border border-border bg-card pl-8 pr-6 text-xs font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-ring dark:border-border dark:bg-secondary dark:text-slate-100"
                   >
                     <option value="auto">{t('chatLang.autoOption')}</option>
                     <option value="en">{t('chatLang.enOption')}</option>
@@ -643,7 +655,7 @@ export function AskAiPage({ history, profile }: AskAiPageProps) {
                   </span>
                 </button>
 
-                <div className="relative flex items-center">
+                <div className="relative flex min-w-0 max-w-full flex-1 items-center sm:flex-initial">
                   <Package
                     className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400"
                     aria-hidden="true"
@@ -653,7 +665,7 @@ export function AskAiPage({ history, profile }: AskAiPageProps) {
                     value={attachedProductId}
                     onChange={(e) => setAttachedProductId(e.target.value)}
                     data-testid="ask-attach-product-select"
-                    className="h-9 min-w-[190px] max-w-[270px] cursor-pointer truncate rounded-xl border border-border bg-card pl-8 pr-7 text-xs font-medium text-slate-800 focus-visible:outline-2 focus-visible:outline-emerald-600 dark:border-slate-700 dark:bg-[#111A15] dark:text-slate-100"
+                    className="h-9 w-full min-w-0 max-w-full cursor-pointer truncate rounded-xl border border-border bg-card pl-8 pr-7 text-xs font-medium text-slate-800 focus-visible:outline-2 focus-visible:outline-ring dark:border-border dark:bg-secondary dark:text-slate-100 sm:min-w-[190px] sm:max-w-[270px]"
                   >
                     <option value="">{t('askPage.noProductOption')}</option>
                     {productPool.map((p) => (

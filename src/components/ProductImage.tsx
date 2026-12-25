@@ -149,7 +149,7 @@ export function ProductImage({
           type="button"
           onClick={() => setLightboxOpen(true)}
           aria-label={`Zoom ${alt}`}
-          className={`group relative block cursor-zoom-in overflow-hidden bg-slate-100 text-left focus-visible:outline-2 focus-visible:outline-emerald-600 dark:bg-slate-900 ${className}`}
+          className={`group relative block cursor-zoom-in overflow-hidden bg-slate-100 text-left focus-visible:outline-2 focus-visible:outline-ring dark:bg-slate-900 ${className}`}
         >
           {content}
           <span
@@ -176,7 +176,7 @@ export function ProductImage({
           maxWidthClass="max-w-xl"
         >
           <div className="space-y-3">
-            <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
+            <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50 dark:border-border dark:bg-slate-950">
               <img
                 src={normalizedSrc}
                 alt={alt}

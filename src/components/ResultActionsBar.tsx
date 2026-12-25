@@ -3,6 +3,7 @@ import {
   Copy,
   Download,
   FileDown,
+  MessageCircle,
   Pause,
   Play,
   Share2,
@@ -12,7 +13,8 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AllergenAlertItem, ExplainableScoreResult, ProductAnalysis } from '../types/ingredient';
-import { downloadProductPdfReport } from '../utils/pdfReport';
+import { buildWhatsAppShareText, buildWhatsAppUrl } from '../utils/featureSuite';
+import { buildProductPdfFile, downloadProductPdfReport } from '../utils/pdfReport';
 import { GeneratedShareCard, generateResultShareCard } from '../utils/shareCard';
 import { Button, Modal, Toast } from './ui';
 
@@ -20,9 +22,15 @@ interface ResultActionsBarProps {
   product: ProductAnalysis;
   scoreResult: ExplainableScoreResult;
   alerts: AllergenAlertItem[];
+  affectedFamilyNames?: string[];
 }
 
-export function ResultActionsBar({ product, scoreResult, alerts }: ResultActionsBarProps) {
+export function ResultActionsBar({
+  product,
+  scoreResult,
+  alerts,
+  affectedFamilyNames = [],
+}: ResultActionsBarProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language?.slice(0, 2) || 'en';
 
@@ -42,14 +50,59 @@ export function ResultActionsBar({ product, scoreResult, alerts }: ResultActions
   }, [product.id]);
 
   const [pdfExporting, setPdfExporting] = useState(false);
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [waSharing, setWaSharing] = useState(false);
+
+  const waText = buildWhatsAppShareText(product, scoreResult.score, {
+    affectedMembers: affectedFamilyNames,
+  });
+  const waUrl = buildWhatsAppUrl(waText);
 
   const handleDownloadPdf = async () => {
     if (pdfExporting) return;
     setPdfExporting(true);
     try {
-      await downloadProductPdfReport(product, scoreResult, alerts);
+      const res = await downloadProductPdfReport(product, scoreResult, alerts);
+      if (res.containsNonLatinText) {
+        setSpeechNotice(t('qaErrors.pdfNonLatinNotice'));
+      }
+    } catch {
+      setSpeechNotice(t('qaErrors.pdfFailed'));
     } finally {
       setPdfExporting(false);
+    }
+  };
+
+  const handleWhatsAppShare = async () => {
+    if (waSharing) return;
+    setWaSharing(true);
+    try {
+      const { blob, filename, file } = await buildProductPdfFile(product, scoreResult, alerts);
+      const nav = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean;
+      };
+      if (typeof nav.share === 'function' && nav.canShare?.({ files: [file] })) {
+        await nav.share({
+          title: `${product.name} — LabelSense Report`,
+          text: waText,
+          files: [file],
+        });
+        return;
+      }
+      // Fallback: download PDF and show WhatsApp summary link modal
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+      setWaModalOpen(true);
+    } catch {
+      setWaModalOpen(true);
+    } finally {
+      setWaSharing(false);
     }
   };
 
@@ -196,6 +249,17 @@ export function ResultActionsBar({ product, scoreResult, alerts }: ResultActions
           <span>{t('result.downloadPdfBtn')}</span>
         </Button>
 
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={waSharing}
+          onClick={handleWhatsAppShare}
+          className="border-emerald-500/40 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+        >
+          <MessageCircle className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+          <span>{t('suite.share.whatsappShort')}</span>
+        </Button>
+
         <Button variant="gradient" size="sm" onClick={handleShare}>
           <Share2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           <span>{t('result.shareCardBtn')}</span>
@@ -245,6 +309,48 @@ export function ResultActionsBar({ product, scoreResult, alerts }: ResultActions
               <span>{t('result.downloadCardBtn')}</span>
             </a>
           )}
+        </div>
+      </Modal>
+
+      <Modal
+        open={waModalOpen}
+        onClose={() => setWaModalOpen(false)}
+        title={t('suite.share.whatsappBtn')}
+        titleId="whatsapp-share-title"
+        closeLabel={t('explainer.closeLabel')}
+      >
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {t('suite.share.pdfFallbackNote')}
+        </p>
+        <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-border bg-secondary/40 p-3 font-sans text-sm text-foreground">
+          {waText}
+        </pre>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(waText);
+                setCopiedLink(true);
+                setTimeout(() => setCopiedLink(false), 2000);
+              } catch {
+                setCopiedLink(false);
+              }
+            }}
+          >
+            {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copiedLink ? t('suite.common.copied') : t('suite.common.copyText')}</span>
+          </Button>
+          <a
+            href={waUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[12px] bg-[#D96548] px-4 text-xs font-bold text-white shadow-[0_6px_16px_-4px_rgba(224,122,95,0.45)] transition-colors hover:bg-[#C45337]"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            <span>{t('suite.share.openWhatsappLink')}</span>
+          </a>
         </div>
       </Modal>
     </>

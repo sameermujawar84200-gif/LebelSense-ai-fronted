@@ -283,8 +283,13 @@ export function AnswerAudioTranslateBar({
     if (speechStatus === 'paused') {
       if (usingCloudTts && audioRef.current) {
         audioRef.current.playbackRate = speedRef.current;
-        void audioRef.current.play();
-        setSpeechStatus('playing');
+        audioRef.current
+          .play()
+          .then(() => setSpeechStatus('playing'))
+          .catch(() => {
+            setSpeechStatus('idle');
+            setSpeechError(t('qaErrors.autoplayBlocked'));
+          });
         return;
       }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -381,7 +386,14 @@ export function AnswerAudioTranslateBar({
         };
 
         setSpeechStatus('playing');
-        await audio.play();
+        try {
+          await audio.play();
+        } catch {
+          if (playTokenRef.current !== token) return;
+          setSpeechStatus('idle');
+          setUsingCloudTts(false);
+          setSpeechError(t('qaErrors.autoplayBlocked'));
+        }
         return;
       } catch (err) {
         if (playTokenRef.current !== token) return;
@@ -497,7 +509,7 @@ export function AnswerAudioTranslateBar({
       {activeTranslationLang && activeTranslationText && (
         <div
           data-testid={`translated-answer-${messageId}-${activeTranslationLang}`}
-          className="rounded-xl border border-emerald-200/80 bg-emerald-50/55 px-3.5 py-2.5 text-slate-800 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-slate-100"
+          className="rounded-xl border border-[#F2DFCE] bg-[#FCEEE3]/75 px-3.5 py-2.5 text-[#2B2623] dark:border-border dark:bg-secondary/65 dark:text-foreground"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-safe-foreground">
@@ -533,7 +545,7 @@ export function AnswerAudioTranslateBar({
         </button>
 
         {/* Per-answer quick translate buttons */}
-        <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-1.5 dark:border-slate-700">
+        <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-1.5 dark:border-border">
           {TRANSLATE_BUTTONS.map((btn) => {
             const isActive = activeTranslationLang === btn.code;
             const isTranslatingThis = translatingLang === btn.code;
@@ -560,7 +572,7 @@ export function AnswerAudioTranslateBar({
         </div>
 
         {/* Listen Button + Language Dropdown + Pause/Stop + Speed */}
-        <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-1.5 dark:border-slate-700">
+        <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-1.5 dark:border-border">
           {speechStatus === 'playing' ? (
             <button
               type="button"

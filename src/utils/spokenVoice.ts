@@ -170,12 +170,52 @@ export function buildOfflineProductSpokenSummary(params: {
   language: SupportedLanguage;
 }): SpokenSummaryData {
   const { product, score, allergens, language } = params;
+  const cat = product.productCategory ?? 'food';
   const harmful = product.ingredients.filter((i) => i.safetyLevel === 'harmful').map((i) => i.name);
   const sugar = product.nutrition.find((n) => n.key === 'sugar')?.value ?? 0;
   const sodium = product.nutrition.find((n) => n.key === 'sodium')?.value ?? 0;
 
   let text = '';
-  if (language === 'hi') {
+  if (cat === 'cosmetics') {
+    const flags = product.cosmeticFlags;
+    const hitList = [
+      flags?.hasParabens ? (language === 'hi' ? 'पैराबेन' : language === 'mr' ? 'पॅराबेन' : 'parabens') : null,
+      flags?.hasSulfates ? (language === 'hi' ? 'सल्फेट' : language === 'mr' ? 'सल्फेट' : 'sulfates') : null,
+      flags?.hasFragrance ? (language === 'hi' ? 'सुगंध' : language === 'mr' ? 'सुगंध' : 'fragrance') : null,
+    ].filter(Boolean);
+    if (language === 'hi') {
+      text = `${product.name} का कॉस्मेटिक स्कोर 100 में से ${score} है। ${hitList.length > 0 ? `इसमें ${hitList.join(', ')} पाए गए हैं।` : 'इसमें पैराबेन, सल्फेट या अतिरिक्त सुगंध नहीं मिली।'} यह केवल जानकारी है; संवेदनशील त्वचा पर पहले पैच-टेस्ट करें।`;
+    } else if (language === 'mr') {
+      text = `${product.name} ला 100 पैकी ${score} कॉस्मेटिक स्कोअर मिळाला आहे. ${hitList.length > 0 ? `यामध्ये ${hitList.join(', ')} आढळले आहेत.` : 'यामध्ये पॅराबेन, सल्फेट किंवा सुगंध आढळला नाही.'} ही केवळ माहिती आहे; संवेदनशील त्वचेवर आधी पॅच-टेस्ट करा.`;
+    } else {
+      text = `${product.name} by ${product.brand} scores ${score} out of 100 for cosmetics. ${hitList.length > 0 ? `Flagged groups detected: ${hitList.join(', ')}.` : 'No parabens, sulfates, or added fragrance were detected.'} This is informational only — patch-test if your skin is sensitive.`;
+    }
+  } else if (cat === 'supplements') {
+    const sf = product.supplementFacts;
+    const caffTxt =
+      sf?.caffeineMgPerServing !== null && sf?.caffeineMgPerServing !== undefined
+        ? `${sf.caffeineMgPerServing} mg`
+        : language === 'hi'
+          ? 'पैक पर उपलब्ध नहीं'
+          : language === 'mr'
+            ? 'पॅकवर उपलब्ध नाही'
+            : 'not available on the pack';
+    const sugTxt =
+      sf?.addedSugarGPerServing !== null && sf?.addedSugarGPerServing !== undefined
+        ? `${sf.addedSugarGPerServing} g`
+        : language === 'hi'
+          ? 'पैक पर उपलब्ध नहीं'
+          : language === 'mr'
+            ? 'पॅकवर उपलब्ध नाही'
+            : 'not available on the pack';
+    if (language === 'hi') {
+      text = `${product.name} का सप्लीमेंट लेबल स्कोर 100 में से ${score} है। प्रति सर्विंग कैफीन ${caffTxt} और अतिरिक्त चीनी ${sugTxt} है। यह केवल जानकारी है, कोई चिकित्सा या खुराक सलाह नहीं।`;
+    } else if (language === 'mr') {
+      text = `${product.name} चा सप्लिमेंट लेबल स्कोअर 100 पैकी ${score} आहे. प्रति सर्व्हिंग कॅफीन ${caffTxt} आणि अतिरिक्त साखर ${sugTxt} आहे. ही केवळ माहिती आहे, कोणताही वैद्यकीय किंवा डोस सल्ला नाही.`;
+    } else {
+      text = `${product.name} by ${product.brand} scores ${score} out of 100 for supplement label transparency. Per serving caffeine is ${caffTxt} and added sugar is ${sugTxt}. This is informational only with no medical or dosage advice.`;
+    }
+  } else if (language === 'hi') {
     const concern =
       harmful.length > 0
         ? `इसमें ${harmful.slice(0, 2).join(' और ')} जैसे हानिकारक तत्व शामिल हैं।`
@@ -236,10 +276,25 @@ export function buildOfflineCompareSpokenSummary(params: {
   const best = sorted[0];
   const other = sorted[sorted.length - 1];
   const lang = params.language;
+  const cat = best?.productCategory ?? 'food';
 
   let text = '';
   if (!best || !other) {
     text = 'Select at least two products to generate a spoken comparison summary.';
+  } else if (cat === 'cosmetics') {
+    text =
+      lang === 'hi'
+        ? `कॉस्मेटिक तुलना में ${best.name} 100 में से ${best.healthScore} स्कोर के साथ आगे है, जबकि ${other.name} का स्कोर ${other.healthScore} है। कृपया पैराबेन, सल्फेट और सुगंध की तुलना करें।`
+        : lang === 'mr'
+          ? `कॉस्मेटिक तुलनेमध्ये ${best.name} 100 पैकी ${best.healthScore} स्कोअरसह पुढे आहे, तर ${other.name} ला ${other.healthScore} स्कोअर मिळाला आहे.`
+          : `Between these cosmetics, ${best.name} scores ${best.healthScore} out of 100 compared to ${other.name} at ${other.healthScore}. Compare parabens, sulfates, fragrance, and skin-type cautions before choosing.`;
+  } else if (cat === 'supplements') {
+    text =
+      lang === 'hi'
+        ? `सप्लीमेंट तुलना में ${best.name} का लेबल स्कोर ${best.healthScore} है जबकि ${other.name} का ${other.healthScore} है। यह केवल जानकारी है, कोई खुराक सलाह नहीं।`
+        : lang === 'mr'
+          ? `सप्लिमेंट तुलनेत ${best.name} ला ${best.healthScore} तर ${other.name} ला ${other.healthScore} स्कोअर मिळाला आहे. ही केवळ माहिती आहे, डोस सल्ला नाही.`
+          : `Between these supplements, ${best.name} leads at ${best.healthScore} out of 100 compared to ${other.name} at ${other.healthScore}. Compare caffeine, added sugar, and sweeteners per serving. Informational only — no dosage advice.`;
   } else if (lang === 'hi') {
     text = `तुलना में ${best.name} 100 में से ${best.healthScore} स्कोर के साथ बेहतर विकल्प है, जबकि ${other.name} का स्कोर ${other.healthScore} है। ${best.name} में हानिकारक एडिटिव्स कम हैं और पोषण संतुलन बेहतर है। बेहतर सेहत के लिए रोज़ाना के उपयोग में ${best.name} चुनें।`;
   } else if (lang === 'mr') {

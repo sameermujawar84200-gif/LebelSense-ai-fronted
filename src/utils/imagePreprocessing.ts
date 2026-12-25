@@ -1,4 +1,8 @@
-import { CompressedImageResult } from './imageCompression';
+import {
+  CompressedImageResult,
+  ImageUploadError,
+  validateImageUploadFile,
+} from './imageCompression';
 
 export interface ImagePreprocessOptions {
   grayscale?: boolean;
@@ -215,6 +219,10 @@ async function sourceToBlobAndBytes(source: File | string): Promise<{
   originalBytes: number;
 }> {
   if (typeof source !== 'string') {
+    const check = validateImageUploadFile(source);
+    if (!check.ok) {
+      throw new ImageUploadError(check.code, `Unsupported image file (${check.code})`);
+    }
     const buffer = await source.arrayBuffer();
     return {
       blob: source,
@@ -223,6 +231,9 @@ async function sourceToBlobAndBytes(source: File | string): Promise<{
     };
   }
 
+  if (!source.trim()) {
+    throw new ImageUploadError('EMPTY_FILE', 'Image data is empty');
+  }
   const res = await fetch(source);
   const blob = await res.blob();
   const buffer = await blob.arrayBuffer();
@@ -290,7 +301,7 @@ export async function preprocessLabelImage(
       imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
         const el = new Image();
         el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error('Invalid image format'));
+        el.onerror = () => reject(new ImageUploadError('CORRUPT_IMAGE', 'Invalid image format'));
         el.src = objectUrl;
       });
     } finally {
@@ -315,9 +326,11 @@ export async function preprocessLabelImage(
   const origCtx = originalCanvas.getContext('2d');
   if (!origCtx) {
     if (bitmap) bitmap.close();
-    throw new Error('Canvas 2D context unavailable');
+    throw new ImageUploadError('CANVAS_UNAVAILABLE', 'Canvas 2D context unavailable');
   }
 
+  origCtx.fillStyle = '#FFFFFF';
+  origCtx.fillRect(0, 0, outW, outH);
   origCtx.save();
   if (effectiveOrientation !== 1) {
     applyExifCanvasTransform(origCtx, effectiveOrientation, drawW, drawH);

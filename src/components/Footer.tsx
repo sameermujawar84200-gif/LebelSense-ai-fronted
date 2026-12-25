@@ -6,7 +6,7 @@ export function Footer() {
   const { t } = useTranslation();
 
   return (
-    <footer className="border-t border-border bg-card/75 pb-28 pt-16 text-sm text-muted-foreground backdrop-blur-md md:pb-14">
+    <footer className="border-t border-border bg-card pb-28 pt-16 text-sm text-muted-foreground md:pb-14">
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           <div className="md:col-span-5">
@@ -14,7 +14,7 @@ export function Footer() {
               to="/"
               className="inline-flex items-center gap-2.5 font-display text-lg font-extrabold tracking-tight text-foreground"
             >
-              <span className="bg-gradient-brand flex h-8 w-8 items-center justify-center rounded-full text-white shadow-[0_4px_12px_-2px_hsl(160_84%_39%/0.45)]">
+              <span className="bg-gradient-brand flex h-8 w-8 items-center justify-center rounded-full text-white shadow-[0_6px_14px_-3px_rgba(224,122,95,0.45)]">
                 <Leaf className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
               </span>
               <span>{t('brand')}</span>
@@ -23,7 +23,7 @@ export function Footer() {
               {t('footer.tagline')}
             </p>
             <p className="mt-4 text-xs text-muted-foreground/80">
-              English · हिन्दी · मराठी · FSSAI 202-item reference
+              {t('footer.metaLine', 'English · हिन्दी · मराठी · Food, Cosmetics & Supplements')}
             </p>
           </div>
 
@@ -33,22 +33,22 @@ export function Footer() {
             </h2>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link to="/scan" className="transition-colors hover:text-primary">
+                <Link to="/scan" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('nav.scan')}
                 </Link>
               </li>
               <li>
-                <Link to="/ask" className="transition-colors hover:text-primary">
+                <Link to="/ask" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('nav.ask')}
                 </Link>
               </li>
               <li>
-                <Link to="/compare" className="transition-colors hover:text-primary">
+                <Link to="/compare" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('nav.compare')}
                 </Link>
               </li>
               <li>
-                <Link to="/dashboard" className="transition-colors hover:text-primary">
+                <Link to="/dashboard" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('nav.dashboard')}
                 </Link>
               </li>
@@ -61,17 +61,17 @@ export function Footer() {
             </h2>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link to="/history" className="transition-colors hover:text-primary">
+                <Link to="/history" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('nav.history')}
                 </Link>
               </li>
               <li>
-                <Link to="/profile" className="transition-colors hover:text-primary">
+                <Link to="/profile" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('nav.profile')}
                 </Link>
               </li>
               <li>
-                <Link to="/settings" className="transition-colors hover:text-primary">
+                <Link to="/settings" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('nav.settings')}
                 </Link>
               </li>
@@ -84,22 +84,22 @@ export function Footer() {
             </h2>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link to="/about" className="transition-colors hover:text-primary">
+                <Link to="/about" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('footer.about')}
                 </Link>
               </li>
               <li>
-                <Link to="/faq" className="transition-colors hover:text-primary">
+                <Link to="/faq" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('footer.faq')}
                 </Link>
               </li>
               <li>
-                <Link to="/contact" className="transition-colors hover:text-primary">
+                <Link to="/contact" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('footer.contact')}
                 </Link>
               </li>
               <li>
-                <Link to="/privacy" className="transition-colors hover:text-primary">
+                <Link to="/privacy" className="transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]">
                   {t('footer.privacy')}
                 </Link>
               </li>
@@ -123,7 +123,7 @@ export function Footer() {
               href="https://world.openfoodfacts.org/"
               target="_blank"
               rel="noopener noreferrer"
-              className="underline decoration-border underline-offset-2 transition-colors hover:text-primary"
+              className="underline decoration-border underline-offset-2 transition-colors hover:text-[#1F6E68] dark:hover:text-[#7CD0C8]"
             >
               {t('footer.imageSourceCredit')}
             </a>

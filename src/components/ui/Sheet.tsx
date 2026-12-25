@@ -16,7 +16,7 @@ export const SheetOverlay = forwardRef<
   return (
     <SheetPrimitive.Overlay
       ref={ref}
-      className={cn('fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs', className)}
+      className={cn('fixed inset-0 z-50 bg-[#2B2623]/45 backdrop-blur-xs', className)}
       {...props}
     />
   );

@@ -1,7 +1,11 @@
-import { ImageUp, Maximize2, Sparkles, SunMedium, TableProperties, X } from 'lucide-react';
+import { AlertCircle, ImageUp, Maximize2, Sparkles, SunMedium, TableProperties, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { ChangeEvent, DragEvent, useRef, useState } from 'react';
+import { ChangeEvent, DragEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  getImageErrorTranslationKey,
+  validateImageUploadFile,
+} from '../utils/imageCompression';
 import { Button } from './ui';
 
 interface ImageDropzoneProps {
@@ -23,17 +27,43 @@ export function ImageDropzone({
 }: ImageDropzoneProps) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (uploadError && errorBannerRef.current) {
+      errorBannerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [uploadError]);
 
   const readMultipleFiles = async (fileList: FileList | File[]) => {
-    const validFiles = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    setUploadError(null);
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+
+    const validFiles: File[] = [];
+    let firstErrorKey: string | null = null;
+
+    for (const f of incoming) {
+      const check = validateImageUploadFile(f);
+      if (check.ok) {
+        validFiles.push(f);
+      } else if (!firstErrorKey) {
+        firstErrorKey = getImageErrorTranslationKey(check.code);
+      }
+    }
+
+    if (firstErrorKey) {
+      setUploadError(t(firstErrorKey));
+    }
     if (validFiles.length === 0) return;
 
     const readOne = (file: File) =>
       new Promise<{ dataUrl: string; fileName: string } | null>((resolve) => {
         const reader = new FileReader();
         reader.onload = () => {
-          if (typeof reader.result === 'string') {
+          if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
             resolve({ dataUrl: reader.result, fileName: file.name });
           } else {
             resolve(null);
@@ -46,7 +76,10 @@ export function ImageDropzone({
     const resolved = (await Promise.all(validFiles.map(readOne))).filter(
       (item): item is { dataUrl: string; fileName: string } => Boolean(item)
     );
-    if (resolved.length === 0) return;
+    if (resolved.length === 0) {
+      setUploadError(t('qaErrors.uploadReadFailed'));
+      return;
+    }
 
     if (onFilesSelected) {
       onFilesSelected(resolved);
@@ -73,6 +106,27 @@ export function ImageDropzone({
   if (previewUrl) {
     return (
       <div className="space-y-4">
+        {uploadError && (
+          <div
+            ref={errorBannerRef}
+            role="alert"
+            data-testid="upload-error-banner"
+            className="flex items-start justify-between gap-3 rounded-xl border border-[#FAD2CF] bg-[#FCE8E6] px-3.5 py-2.5 text-xs font-medium text-[#C5221F]"
+          >
+            <span className="inline-flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{uploadError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setUploadError(null)}
+              aria-label={t('explainer.closeLabel')}
+              className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-black/5"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <div className="relative overflow-hidden rounded-[20px] border border-border bg-muted/40">
           <img
             src={previewUrl}
@@ -108,6 +162,31 @@ export function ImageDropzone({
 
   return (
     <div className="space-y-5">
+      {uploadError && (
+        <div
+          ref={errorBannerRef}
+          role="alert"
+          data-testid="upload-error-banner"
+          className="flex items-start justify-between gap-3 rounded-xl border border-[#FAD2CF] bg-[#FCE8E6] px-4 py-3 text-xs font-medium text-[#C5221F]"
+        >
+          <span className="inline-flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="mr-1 font-bold">{t('qaErrors.uploadTitle')}:</strong>
+              {uploadError}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            aria-label={t('explainer.closeLabel')}
+            className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-black/5"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       <motion.div
         whileHover={{ scale: 1.005 }}
         transition={{ duration: 0.16 }}
@@ -126,7 +205,7 @@ export function ImageDropzone({
         <input
           ref={inputRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp,image/*"
           multiple
           onChange={handleFileChange}
           className="sr-only"

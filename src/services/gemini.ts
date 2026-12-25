@@ -1,6 +1,7 @@
 import {
   BarcodeLookupResponse,
   ChatAnswerLanguage,
+  CosmeticAllergyKey,
   ExtractedLabelData,
   ExtractedNutritionInput,
   FrontResolveResult,
@@ -10,6 +11,8 @@ import {
   OffSearchCandidate,
   PackSide,
   ProductAnalysis,
+  ProductCategory,
+  SkinTypeKey,
   SupportedLanguage,
   UserProfilePreferences,
   VisionFrameDetection,
@@ -23,6 +26,16 @@ import {
   evaluateAllergenStatus,
   inferAllergensFromIngredients,
 } from '../utils/analysisLogic';
+import {
+  findCosmeticMatchesInText,
+  findSupplementMatchesInText,
+  mergeWithCategoryDatabase,
+} from '../utils/categoryMatcher';
+import {
+  buildCosmeticFlagSummary,
+  buildSupplementFacts,
+  scoreProductByCategory,
+} from '../utils/categoryScoring';
 import { buildNutritionMetrics } from '../utils/detectors';
 import { findFssaiMatchesInText, mergeWithFssaiData } from '../utils/fssaiMatcher';
 import { isIndianPackagedProduct, verifyOpenFoodFactsData } from '../utils/indianVerification';
@@ -77,15 +90,26 @@ async function postJsonWithValidation<T>(
 
   for (let attempt = 0; attempt < 2; attempt++) {
     let response: Response;
+    const timeoutController = new AbortController();
+    const timeoutId = globalThis.setTimeout(() => timeoutController.abort(), 35000);
     try {
       response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: timeoutController.signal,
       });
     } catch (networkErr) {
+      if (networkErr instanceof DOMException && networkErr.name === 'AbortError') {
+        throw new GeminiServiceError(
+          'API_ERROR',
+          'The request took too long to respond. Please check your connection and try again.'
+        );
+      }
       console.error(`[LabelSense Client] Network error calling ${endpoint}:`, networkErr);
       throw new GeminiServiceError('OFFLINE', 'No internet or server unreachable. Check your connection.');
+    } finally {
+      globalThis.clearTimeout(timeoutId);
     }
 
     const payload = await response.json().catch(() => null);
@@ -126,11 +150,12 @@ async function postJsonWithValidation<T>(
 export async function detectCameraFrame(
   imageBase64: string,
   mimeType = 'image/jpeg',
-  mode: 'live' | 'capture' = 'capture'
+  mode: 'live' | 'capture' = 'capture',
+  productCategory: ProductCategory = 'food'
 ): Promise<VisionFrameDetection> {
   return postJsonWithValidation(
     '/api/gemini/detect-frame',
-    { imageBase64, mimeType, mode },
+    { imageBase64, mimeType, mode, productCategory },
     validateVisionFrameDetection
   );
 }
@@ -144,14 +169,23 @@ export async function searchProductsByName(query: string): Promise<OffSearchCand
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new GeminiServiceError('OFFLINE', 'No internet connection for product search.');
   }
+  const controller = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), 15000);
   try {
-    const res = await fetch(`/api/off/search?q=${encodeURIComponent(q)}`);
-    if (!res.ok) return [];
+    const res = await fetch(`/api/off/search?q=${encodeURIComponent(q)}`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new GeminiServiceError('API_ERROR', 'Product search is temporarily unavailable.');
+    }
     const data = (await res.json()) as { found?: boolean; candidates?: OffSearchCandidate[] };
     return Array.isArray(data.candidates) ? data.candidates : [];
   } catch (err) {
+    if (err instanceof GeminiServiceError) throw err;
     console.error('[LabelSense Client] /api/off/search error:', err);
-    return [];
+    throw new GeminiServiceError('OFFLINE', 'Unable to reach product search. Check your connection.');
+  } finally {
+    globalThis.clearTimeout(timeoutId);
   }
 }
 
@@ -319,11 +353,12 @@ export async function resolveFrontOfPackProduct(
  */
 export async function extractFromImage(
   imageBase64: string,
-  mimeType = 'image/jpeg'
+  mimeType = 'image/jpeg',
+  productCategory: ProductCategory = 'food'
 ): Promise<ExtractedLabelData> {
   const extracted = await postJsonWithValidation(
     '/api/gemini/extract',
-    { imageBase64, mimeType },
+    { imageBase64, mimeType, productCategory },
     validateExtractedLabel
   );
 
@@ -360,6 +395,11 @@ export async function analyzeIngredients(params: {
   nutrition: ExtractedNutritionInput;
   language: SupportedLanguage;
   healthGoal: HealthGoalMode;
+  productCategory?: ProductCategory;
+  skinType?: SkinTypeKey;
+  cosmeticAllergies?: CosmeticAllergyKey[];
+  supplementCaffeineMg?: number | null;
+  supplementAddedSugarG?: number | null;
   previewImageUrl?: string;
   imageSource?: ImageSourceType;
   barcode?: string;
@@ -389,6 +429,7 @@ export async function analyzeIngredients(params: {
     );
   }
 
+  const productCategory: ProductCategory = params.productCategory ?? 'food';
   const parsedItems = splitIngredientList(params.ingredientsText);
   const batches = parsedItems.length > 12 ? chunkIngredientItems(parsedItems, 10) : [parsedItems];
   const expectedTotal = Math.max(parsedItems.length, 1);
@@ -404,7 +445,12 @@ export async function analyzeIngredients(params: {
   for (let bIdx = 0; bIdx < batches.length; bIdx++) {
     const batchItems = batches[bIdx];
     const batchText = batchItems.length > 0 ? batchItems.join(', ') : params.ingredientsText;
-    const localFssaiMatches = findFssaiMatchesInText(batchText);
+    const localDbMatches =
+      productCategory === 'cosmetics'
+        ? findCosmeticMatchesInText(batchText)
+        : productCategory === 'supplements'
+          ? findSupplementMatchesInText(batchText)
+          : findFssaiMatchesInText(batchText);
 
     const aiResult = await postJsonWithValidation(
       '/api/gemini/analyze',
@@ -416,8 +462,11 @@ export async function analyzeIngredients(params: {
         ingredientItems: batchItems.length > 0 ? batchItems : undefined,
         nutrition: params.nutrition,
         language: params.language,
-        fssaiMatches: localFssaiMatches,
+        fssaiMatches: localDbMatches,
         batchOnly: bIdx > 0,
+        productCategory,
+        skinType: params.skinType,
+        cosmeticAllergies: params.cosmeticAllergies,
       },
       validateAnalyzedIngredients
     );
@@ -438,10 +487,13 @@ export async function analyzeIngredients(params: {
     });
   }
 
-  const allLocalFssaiMatches = findFssaiMatchesInText(params.ingredientsText);
   const baseIngredients = toProductIngredients(allAiIngredients);
-  const mergedIngredients = mergeWithFssaiData(baseIngredients, allLocalFssaiMatches);
-  const servingSize = params.servingSize.trim() || '100 g';
+  const mergedIngredients =
+    productCategory === 'food'
+      ? mergeWithFssaiData(baseIngredients, findFssaiMatchesInText(params.ingredientsText))
+      : mergeWithCategoryDatabase(productCategory, baseIngredients, params.ingredientsText);
+
+  const servingSize = params.servingSize.trim() || (productCategory === 'cosmetics' ? 'Per pack' : '100 g');
   const analysisSource = params.analysisSource || 'gemini-ai';
   const nutritionBasis =
     params.nutrition.nutritionBasis ||
@@ -454,21 +506,64 @@ export async function analyzeIngredients(params: {
     analysisSource,
     missingFields: params.nutrition.missingFields,
   });
-  const scoreResult = calculateExplainableScore(
-    mergedIngredients,
-    nutritionMetrics,
-    params.claims,
-    params.healthGoal,
-    {
-      servingSize,
-      fssaiLicense: params.fssaiLicense,
-      isEstimatedFromFront: params.isEstimatedFromFront,
-      labelQualityIssue: params.labelQualityIssue || 'ok',
-      analysisSource,
-      rawIngredientsText: params.ingredientsText,
-      nutritionBasis,
-    }
-  );
+
+  const cosmeticFlags =
+    productCategory === 'cosmetics'
+      ? buildCosmeticFlagSummary(mergedIngredients, {
+          skinType: params.skinType,
+          cosmeticAllergies: params.cosmeticAllergies,
+        })
+      : undefined;
+
+  const supplementFacts =
+    productCategory === 'supplements'
+      ? buildSupplementFacts({
+          ingredients: mergedIngredients,
+          rawText: params.ingredientsText,
+          servingSize,
+          nutrition: nutritionMetrics,
+          caffeineMgOverride: params.supplementCaffeineMg,
+          addedSugarGOverride: params.supplementAddedSugarG,
+        })
+      : undefined;
+
+  const scoreResult =
+    productCategory === 'food'
+      ? calculateExplainableScore(
+          mergedIngredients,
+          nutritionMetrics,
+          params.claims,
+          params.healthGoal,
+          {
+            servingSize,
+            fssaiLicense: params.fssaiLicense,
+            isEstimatedFromFront: params.isEstimatedFromFront,
+            labelQualityIssue: params.labelQualityIssue || 'ok',
+            analysisSource,
+            rawIngredientsText: params.ingredientsText,
+            nutritionBasis,
+          }
+        )
+      : scoreProductByCategory(
+          {
+            productCategory,
+            ingredients: mergedIngredients,
+            nutrition: nutritionMetrics,
+            claims: params.claims,
+            servingSize,
+            isEstimatedFromFront: params.isEstimatedFromFront,
+            labelQualityIssue: params.labelQualityIssue || 'ok',
+            analysisSource,
+            rawIngredientsText: params.ingredientsText,
+            cosmeticFlags,
+            supplementFacts,
+          },
+          {
+            goal: params.healthGoal,
+            skinType: params.skinType,
+            cosmeticAllergies: params.cosmeticAllergies,
+          }
+        );
 
   const resolvedImage = resolveProductImage({
     userUploadUrl: params.imageSource === 'user-upload' ? params.previewImageUrl : undefined,
@@ -500,27 +595,39 @@ export async function analyzeIngredients(params: {
       countriesTags: params.countriesTags,
     });
 
-  const offVerification = verifyOpenFoodFactsData({
-    name: params.productName.trim() || 'Scanned Packaged Product',
-    brand: params.brand.trim() || 'Unknown Brand',
-    barcode: params.barcode,
-    fssaiLicense: params.fssaiLicense || 'Not printed',
-    analysisSource,
-    isEstimatedFromFront: params.isEstimatedFromFront,
-    rawIngredientsText: params.ingredientsText,
-    offIngredientsText: params.offIngredientsText,
-    ingredients: mergedIngredients,
-    nutrition: nutritionMetrics,
-    countriesTags: params.countriesTags,
-    isIndianProduct,
-  });
+  const offVerification =
+    productCategory === 'food'
+      ? verifyOpenFoodFactsData({
+          name: params.productName.trim() || 'Scanned Packaged Product',
+          brand: params.brand.trim() || 'Unknown Brand',
+          barcode: params.barcode,
+          fssaiLicense: params.fssaiLicense || 'Not printed',
+          analysisSource,
+          isEstimatedFromFront: params.isEstimatedFromFront,
+          rawIngredientsText: params.ingredientsText,
+          offIngredientsText: params.offIngredientsText,
+          ingredients: mergedIngredients,
+          nutrition: nutritionMetrics,
+          countriesTags: params.countriesTags,
+          isIndianProduct,
+        })
+      : undefined;
 
   return {
     id: `scan-${Date.now()}`,
     name: params.productName.trim() || 'Scanned Packaged Product',
     brand: params.brand.trim() || 'Unknown Brand',
     variant: params.variant?.trim() || undefined,
-    category: params.category.trim() || 'Packaged Food',
+    category:
+      params.category.trim() ||
+      (productCategory === 'cosmetics'
+        ? 'Skincare & Personal Care'
+        : productCategory === 'supplements'
+          ? 'Dietary Supplement'
+          : 'Packaged Food'),
+    productCategory,
+    cosmeticFlags,
+    supplementFacts,
     servingSize,
     quantity: params.quantity?.trim() || undefined,
     imageUrl: resolvedImage.url,
@@ -534,8 +641,14 @@ export async function analyzeIngredients(params: {
     isVegetarian,
     isVegan,
     isJainFriendly,
-    allergensPresent: inferAllergensFromIngredients(mergedIngredients),
-    summary: combinedSummary || 'Complete ingredient and FSSAI safety review.',
+    allergensPresent: productCategory === 'food' ? inferAllergensFromIngredients(mergedIngredients) : [],
+    summary:
+      combinedSummary ||
+      (productCategory === 'cosmetics'
+        ? 'Cosmetic INCI ingredient review for parabens, sulfates, fragrance, and allergens.'
+        : productCategory === 'supplements'
+          ? 'Informational supplement label review — no medical or dosage advice.'
+          : 'Complete ingredient and FSSAI safety review.'),
     ingredients: mergedIngredients,
     nutrition: nutritionMetrics,
     nutritionBasis,
@@ -633,19 +746,27 @@ export async function generateCompareVerdict(
         proteinG: per100('protein'),
       },
       allergens: p.allergensPresent,
+      productCategory: p.productCategory ?? 'food',
+      cosmeticFlags: p.cosmeticFlags,
+      supplementFacts: p.supplementFacts,
     };
   });
+
+  const activeCategory = products[0]?.productCategory ?? 'food';
 
   const res = await postJsonWithValidation(
     '/api/gemini/compare-verdict',
     {
       products: compact,
       language,
+      productCategory: activeCategory,
       profile: profile
         ? {
             allergies: profile.allergies,
             diets: profile.diets,
             healthGoal: profile.healthGoal,
+            skinType: profile.skinType,
+            cosmeticAllergies: profile.cosmeticAllergies,
           }
         : undefined,
     },
@@ -670,15 +791,35 @@ async function consumeSseStream(
     throw new GeminiServiceError('OFFLINE', 'You appear to be offline. Reconnect and retry.');
   }
 
+  const combinedController = new AbortController();
+  let timedOut = false;
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    combinedController.abort();
+  }, 45000);
+  const onExternalAbort = () => combinedController.abort();
+  if (signal) {
+    if (signal.aborted) {
+      globalThis.clearTimeout(timeoutId);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
   let response: Response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      signal,
+      signal: combinedController.signal,
     });
   } catch (err) {
+    globalThis.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
+    if (timedOut) {
+      throw new GeminiServiceError('API_ERROR', 'The AI assistant took too long to respond. Please retry.');
+    }
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
     }
@@ -686,6 +827,8 @@ async function consumeSseStream(
   }
 
   if (!response.ok) {
+    globalThis.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
     const errBody = await response.json().catch(() => null);
     const code = (errBody?.code as GeminiErrorCode) || 'API_ERROR';
     const message =
@@ -697,6 +840,8 @@ async function consumeSseStream(
 
   const reader = response.body?.getReader();
   if (!reader) {
+    globalThis.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
     throw new GeminiServiceError('API_ERROR', 'Streaming response unavailable.');
   }
 
@@ -704,35 +849,55 @@ async function consumeSseStream(
   let buffer = '';
   let fullText = '';
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-    const events = buffer.split('\n\n');
-    buffer = events.pop() || '';
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
 
-    for (const evt of events) {
-      const lines = evt.split('\n');
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue;
-        const jsonStr = line.slice(5).trim();
-        if (!jsonStr) continue;
-        const parsed = JSON.parse(jsonStr) as {
-          delta?: string;
-          done?: boolean;
-          error?: string;
-          code?: GeminiErrorCode;
-        };
-        if (parsed.error) {
-          throw new GeminiServiceError(parsed.code || 'API_ERROR', parsed.error);
-        }
-        if (parsed.delta) {
-          fullText += parsed.delta;
-          onDelta(parsed.delta);
+      for (const evt of events) {
+        const lines = evt.split('\n');
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+          let parsed: {
+            delta?: string;
+            done?: boolean;
+            error?: string;
+            code?: GeminiErrorCode;
+          } | null = null;
+          try {
+            parsed = JSON.parse(jsonStr);
+          } catch {
+            continue;
+          }
+          if (!parsed) continue;
+          if (parsed.error) {
+            throw new GeminiServiceError(parsed.code || 'API_ERROR', parsed.error);
+          }
+          if (parsed.delta) {
+            fullText += parsed.delta;
+            onDelta(parsed.delta);
+          }
         }
       }
     }
+  } catch (err) {
+    if (timedOut) {
+      throw new GeminiServiceError('API_ERROR', 'The AI assistant took too long to respond. Please retry.');
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
+
+  if (!fullText.trim()) {
+    throw new GeminiServiceError('API_ERROR', 'The assistant returned an empty reply. Please retry.');
   }
 
   return fullText;
@@ -859,6 +1024,9 @@ export async function generateSpokenSummary(params: {
           .map((i) => i.name),
         sugarG: params.product.nutrition.find((n) => n.key === 'sugar')?.value ?? 0,
         sodiumMg: params.product.nutrition.find((n) => n.key === 'sodium')?.value ?? 0,
+        productCategory: params.product.productCategory ?? 'food',
+        cosmeticFlags: params.product.cosmeticFlags,
+        supplementFacts: params.product.supplementFacts,
       }
     : undefined;
 
@@ -866,6 +1034,9 @@ export async function generateSpokenSummary(params: {
     name: p.name,
     brand: p.brand,
     healthScore: p.healthScore,
+    productCategory: p.productCategory ?? 'food',
+    cosmeticFlags: p.cosmeticFlags,
+    supplementFacts: p.supplementFacts,
     harmfulIngredients: p.ingredients
       .filter((i) => i.safetyLevel === 'harmful')
       .map((i) => i.name),
@@ -874,12 +1045,18 @@ export async function generateSpokenSummary(params: {
     allergens: p.allergensPresent,
   }));
 
+  const activeCategory =
+    params.product?.productCategory ??
+    params.products?.[0]?.productCategory ??
+    'food';
+
   return postJsonWithValidation(
     '/api/gemini/spoken-summary',
     {
       mode: params.mode,
       product: compactProduct,
       products: compactProducts,
+      productCategory: activeCategory,
       score: params.score,
       allergens: params.allergens ?? [],
       language: params.language,

@@ -2,16 +2,19 @@ import { AlertTriangle, FileDown, Plus, ScanLine, Sparkles, Trophy, X } from 'lu
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
+import { CategoryBadge, CategoryTabs } from '../components/CategoryTabs';
 import { PackDatesBlock } from '../components/PackDatesBlock';
 import { ProductImage } from '../components/ProductImage';
 import { SpokenSummaryCard } from '../components/SpokenSummaryCard';
 import { Badge, Button, Card, Select } from '../components/ui';
 import { useAssistantContext } from '../context/AssistantContext';
+import { ALL_EXTRA_DEMO_PRODUCTS } from '../data/categoryMockProducts';
 import { MOCK_PRODUCTS } from '../data/mockProducts';
 import { generateCompareVerdict, GeminiServiceError } from '../services/gemini';
 import {
   NutritionMetric,
   ProductAnalysis,
+  ProductCategory,
   SupportedLanguage,
   UserProfilePreferences,
 } from '../types/ingredient';
@@ -23,7 +26,12 @@ import {
   NOT_AVAILABLE_LABEL,
 } from '../utils/nutritionNormalization';
 import { downloadComparisonPdfReport } from '../utils/pdfReport';
-import { compareMultipleProducts } from '../utils/phase3Logic';
+import {
+  canCompareProducts,
+  compareMultipleProducts,
+  filterComparableProducts,
+  getProductCategory,
+} from '../utils/phase3Logic';
 
 interface ComparePageProps {
   history: ProductAnalysis[];
@@ -53,21 +61,79 @@ export function ComparePage({ history, profile }: ComparePageProps) {
   const pool = useMemo(() => {
     const map = new Map<string, ProductAnalysis>();
     for (const item of history) map.set(item.id, item);
-    for (const demo of MOCK_PRODUCTS) {
+    for (const demo of [...MOCK_PRODUCTS, ...ALL_EXTRA_DEMO_PRODUCTS]) {
       if (!map.has(demo.id)) map.set(demo.id, demo);
     }
     return Array.from(map.values());
   }, [history]);
 
-  const initialA = searchParams.get('a');
-  const validInitialA = pool.some((p) => p.id === initialA) ? initialA! : pool[0]?.id ?? '';
-  const initialB = pool.find((p) => p.id !== validInitialA)?.id ?? pool[0]?.id ?? '';
+  const initialAParam = searchParams.get('a');
+  const initialBParam = searchParams.get('b');
+  const initialAItem = pool.find((p) => p.id === initialAParam);
+  const initialBItem = pool.find((p) => p.id === initialBParam);
+  const initialCategory: ProductCategory = initialAItem
+    ? getProductCategory(initialAItem)
+    : initialBItem
+      ? getProductCategory(initialBItem)
+      : 'food';
+  const crossCategoryParamConflict = Boolean(
+    initialAItem && initialBItem && !canCompareProducts([initialAItem, initialBItem])
+  );
+
+  const [activeCategory, setActiveCategory] = useState<ProductCategory>(initialCategory);
+  const [crossCategoryBlockedMsg, setCrossCategoryBlockedMsg] = useState<string | null>(
+    crossCategoryParamConflict
+      ? t('categories.crossCategoryBlocked', {
+          category: t(`categories.${initialCategory}`, initialCategory),
+        })
+      : null
+  );
+
+  const comparablePool = useMemo(
+    () => filterComparableProducts(pool, activeCategory),
+    [pool, activeCategory]
+  );
+
+  const validInitialA =
+    initialAItem && getProductCategory(initialAItem) === initialCategory
+      ? initialAItem.id
+      : comparablePool[0]?.id ?? '';
+  const initialB =
+    initialBItem &&
+    getProductCategory(initialBItem) === initialCategory &&
+    initialBItem.id !== validInitialA
+      ? initialBItem.id
+      : comparablePool.find((p) => p.id !== validInitialA)?.id ?? comparablePool[0]?.id ?? '';
   const initialC =
-    pool.find((p) => p.id !== validInitialA && p.id !== initialB)?.id ?? pool[0]?.id ?? '';
+    comparablePool.find((p) => p.id !== validInitialA && p.id !== initialB)?.id ??
+    comparablePool[0]?.id ??
+    '';
 
   const [productAId, setProductAId] = useState(validInitialA);
   const [productBId, setProductBId] = useState(initialB);
   const [productCId, setProductCId] = useState<string | null>(null);
+
+  const handleCategoryChange = (nextCat: ProductCategory) => {
+    setActiveCategory(nextCat);
+    setCrossCategoryBlockedMsg(null);
+    const nextPool = filterComparableProducts(pool, nextCat);
+    const nextA = nextPool[0]?.id ?? '';
+    const nextB = nextPool.find((p) => p.id !== nextA)?.id ?? nextA;
+    setProductAId(nextA);
+    setProductBId(nextB);
+    setProductCId(null);
+    setAiVerdict(null);
+    setVerdictError(null);
+  };
+
+  const categoryCounts = useMemo(
+    () => ({
+      food: pool.filter((p) => getProductCategory(p) === 'food').length,
+      cosmetics: pool.filter((p) => getProductCategory(p) === 'cosmetics').length,
+      supplements: pool.filter((p) => getProductCategory(p) === 'supplements').length,
+    }),
+    [pool]
+  );
 
   const [aiVerdict, setAiVerdict] = useState<string | null>(null);
   const [verdictLoading, setVerdictLoading] = useState(false);
@@ -76,9 +142,9 @@ export function ComparePage({ history, profile }: ComparePageProps) {
   const selectedProducts = useMemo(() => {
     const ids = productCId ? [productAId, productBId, productCId] : [productAId, productBId];
     return ids
-      .map((id) => pool.find((p) => p.id === id))
+      .map((id) => comparablePool.find((p) => p.id === id))
       .filter((p): p is ProductAnalysis => Boolean(p));
-  }, [pool, productAId, productBId, productCId]);
+  }, [comparablePool, productAId, productBId, productCId]);
 
   useEffect(() => {
     setPageState({
@@ -147,9 +213,16 @@ export function ComparePage({ history, profile }: ComparePageProps) {
     }
   };
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     if (selectedProducts.length < 2) return;
-    void downloadComparisonPdfReport(selectedProducts, summary, profile);
+    try {
+      const res = await downloadComparisonPdfReport(selectedProducts, summary, profile);
+      if (res.containsNonLatinText) {
+        setVerdictError(t('qaErrors.pdfNonLatinNotice'));
+      }
+    } catch {
+      setVerdictError(t('qaErrors.pdfFailed'));
+    }
   };
 
   const pickBestNutrientId = (key: NutritionMetric['key'], lowerIsBetter: boolean): string | null => {
@@ -187,12 +260,15 @@ export function ComparePage({ history, profile }: ComparePageProps) {
             <FileDown className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>{t('compare.downloadComparePdfBtn', 'Download PDF')}</span>
           </Button>
-          {!productCId && pool.length >= 3 && (
+          {!productCId && comparablePool.length >= 3 && (
             <Button
               variant="secondary"
               size="sm"
               onClick={() => {
-                setProductCId(initialC);
+                setProductCId(
+                  comparablePool.find((p) => p.id !== productAId && p.id !== productBId)?.id ??
+                    initialC
+                );
                 setAiVerdict(null);
               }}
             >
@@ -201,7 +277,7 @@ export function ComparePage({ history, profile }: ComparePageProps) {
             </Button>
           )}
           <Link
-            to="/scan"
+            to={`/scan?category=${activeCategory}`}
             className="bg-gradient-brand inline-flex h-9 items-center gap-1.5 rounded-[12px] px-4 text-xs font-semibold text-white shadow-[0_6px_18px_-6px_hsl(160_84%_39%/0.45)] transition-all hover:opacity-95 active:scale-[0.97]"
           >
             <ScanLine className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -209,6 +285,41 @@ export function ComparePage({ history, profile }: ComparePageProps) {
           </Link>
         </div>
       </div>
+
+      {/* Category Switcher — Same Category Only */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <CategoryTabs
+          value={activeCategory}
+          onChange={(v) => {
+            if (v !== 'all') handleCategoryChange(v);
+          }}
+          counts={categoryCounts}
+        />
+        <p className="text-xs font-medium text-muted-foreground">
+          {t('categories.sameCategoryOnly', 'Compare products from the same category only.')}
+        </p>
+      </div>
+
+      {crossCategoryBlockedMsg && (
+        <div
+          role="alert"
+          data-testid="cross-category-warning"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-950 dark:text-amber-100"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span>{crossCategoryBlockedMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCrossCategoryBlockedMsg(null)}
+            className="cursor-pointer rounded-md p-1 hover:bg-amber-500/20"
+            aria-label="Dismiss warning"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Spoken AI Summary with Animated Avatar */}
       {selectedProducts.length >= 2 && (
@@ -261,7 +372,7 @@ export function ComparePage({ history, profile }: ComparePageProps) {
               key={slot.slotKey}
               tone={isRecommended || isWinner ? 'emerald' : 'default'}
               className={`p-5 transition-colors ${
-                isRecommended || isWinner ? 'border-emerald-400 dark:border-emerald-600' : ''
+                isRecommended || isWinner ? 'border-[#E07A5F] dark:border-[#E07A5F]/70' : ''
               }`}
             >
               <div className="flex min-h-6 items-center justify-between gap-2">
@@ -303,7 +414,7 @@ export function ComparePage({ history, profile }: ComparePageProps) {
                 onChange={(e) => slot.onChange(e.target.value)}
                 className="mt-2 font-medium"
               >
-                {pool.map((p) => (
+                {comparablePool.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.healthScore}/100)
                   </option>
@@ -320,9 +431,12 @@ export function ComparePage({ history, profile }: ComparePageProps) {
                     quantity={slot.product.quantity || slot.product.servingSize}
                     imageSource={slot.product.imageSource}
                     zoomable
-                    className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200/80 dark:border-slate-800"
+                    className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200/80 dark:border-border"
                   />
                   <div className="min-w-0">
+                    <div className="mb-1 flex items-center gap-1.5">
+                      <CategoryBadge category={getProductCategory(slot.product)} />
+                    </div>
                     <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                       {slot.product.brand}
                     </p>
@@ -418,7 +532,11 @@ export function ComparePage({ history, profile }: ComparePageProps) {
               <th className="w-48 px-5 py-4 align-bottom">
                 <div>{t('compare.metric')}</div>
                 <div className="mt-0.5 text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                  Normalized per 100 g/ml
+                  {activeCategory === 'cosmetics'
+                    ? t('categories.cosmeticFlags.title', 'Cosmetic Safety Flags')
+                    : activeCategory === 'supplements'
+                      ? t('categories.supplementFacts.title', 'Per-Serving Facts')
+                      : 'Normalized per 100 g/ml'}
                 </div>
               </th>
               {selectedProducts.map((p, idx) => {
@@ -442,7 +560,7 @@ export function ComparePage({ history, profile }: ComparePageProps) {
                           quantity={p.quantity || p.servingSize}
                           imageSource={p.imageSource}
                           zoomable
-                          className="h-16 w-16 shrink-0 rounded-2xl border border-slate-200/80 dark:border-slate-700"
+                          className="h-16 w-16 shrink-0 rounded-2xl border border-slate-200/80 dark:border-border"
                         />
                         {isWinner && (
                           <Badge tone="safe" className="px-2 py-0.5 text-[11px]">
@@ -475,9 +593,9 @@ export function ComparePage({ history, profile }: ComparePageProps) {
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+          <tbody className="divide-y divide-slate-100 dark:divide-border/80">
             <tr>
-              <td className="px-5 py-3.5 font-medium text-slate-900 dark:text-slate-100">
+              <td className="px-5 py-3.5 font-medium text-foreground">
                 {t('result.scoreLabel')} (Goal estimate)
               </td>
               {selectedProducts.map((p, idx) => (
@@ -495,7 +613,7 @@ export function ComparePage({ history, profile }: ComparePageProps) {
             </tr>
 
             <tr>
-              <td className="px-5 py-3.5 font-medium text-slate-900 dark:text-slate-100">
+              <td className="px-5 py-3.5 font-medium text-foreground">
                 {t('compare.harmfulIngredientsLabel')}
               </td>
               {selectedProducts.map((p, idx) => {
@@ -521,7 +639,7 @@ export function ComparePage({ history, profile }: ComparePageProps) {
             </tr>
 
             <tr>
-              <td className="px-5 py-3.5 font-medium text-slate-900 dark:text-slate-100">
+              <td className="px-5 py-3.5 font-medium text-foreground">
                 {t('compare.additivesCount')}
               </td>
               {selectedProducts.map((p, idx) => {
@@ -532,65 +650,185 @@ export function ComparePage({ history, profile }: ComparePageProps) {
                     className="px-5 py-3.5 font-mono text-xs tabular-nums text-slate-700 dark:text-slate-300"
                   >
                     {bd.caution + bd.harmful}
-                    {bd.unverified > 0 ? ` (${bd.unverified} unverified)` : ''}
+                    {bd.unverified > 0
+                      ? ` (${bd.unverified} ${t('categories.uncertain', 'Uncertain')})`
+                      : ''}
                   </td>
                 );
               })}
             </tr>
 
-            {/* All 8 core nutrients normalized per 100 g */}
-            {CORE_NUTRITION_KEYS.map((key) => {
-              const meta = COMPARE_NUTRIENT_META[key];
-              const bestId = pickBestNutrientId(key, meta.lowerIsBetter);
-              return (
-                <tr key={key}>
-                  <td className="px-5 py-3.5 font-medium text-slate-900 dark:text-slate-100">
-                    {meta.label}{' '}
-                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
-                      / 100 g
-                    </span>
-                  </td>
-                  {selectedProducts.map((p, idx) => {
-                    const norm = normalizedByProduct.get(p.id);
-                    const metric = norm?.metrics.find((m) => m.key === key);
-                    const isBest = bestId === p.id;
-                    const missing = !metric || Boolean(metric.missingOnPack) || metric.per100gValue === null;
-                    return (
-                      <td
-                        key={`${p.id}-${key}-${idx}`}
-                        className={`px-5 py-3.5 text-xs ${
-                          isBest
-                            ? 'font-semibold text-safe'
-                            : 'text-foreground/85'
-                        }`}
-                      >
-                        {missing ? (
-                          <span className="italic text-slate-500 dark:text-slate-400">
-                            {t('result.notAvailableOnPack', NOT_AVAILABLE_LABEL)}
-                          </span>
-                        ) : (
-                          <div>
-                            <div className="font-mono tabular-nums">
-                              {formatNutrientDisplay(metric.per100gValue, meta.unit, false)}
-                            </div>
-                            {metric.perServingValue !== null &&
-                              metric.perServingValue !== undefined &&
-                              metric.perServingValue !== metric.per100gValue && (
-                                <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                                  ({formatNutrientDisplay(metric.perServingValue, meta.unit, false)} / serving)
-                                </div>
-                              )}
-                          </div>
-                        )}
-                      </td>
-                    );
-                  })}
+            {/* Category-specific metric rows */}
+            {activeCategory === 'cosmetics' &&
+              [
+                {
+                  key: 'parabens',
+                  label: t('categories.compare.parabensRow', 'Parabens'),
+                  render: (p: ProductAnalysis) =>
+                    p.cosmeticFlags?.hasParabens
+                      ? p.cosmeticFlags.parabens.join(', ')
+                      : t('categories.compare.noFlag', 'None'),
+                  tone: (p: ProductAnalysis) =>
+                    p.cosmeticFlags?.hasParabens ? 'text-amber-700 dark:text-amber-400' : 'text-safe',
+                },
+                {
+                  key: 'sulfates',
+                  label: t('categories.compare.sulfatesRow', 'Sulfates'),
+                  render: (p: ProductAnalysis) =>
+                    p.cosmeticFlags?.hasSulfates
+                      ? p.cosmeticFlags.sulfates.join(', ')
+                      : t('categories.compare.noFlag', 'None'),
+                  tone: (p: ProductAnalysis) =>
+                    p.cosmeticFlags?.hasSulfates ? 'text-amber-700 dark:text-amber-400' : 'text-safe',
+                },
+                {
+                  key: 'fragrance',
+                  label: t('categories.compare.fragranceRow', 'Fragrance / Parfum'),
+                  render: (p: ProductAnalysis) =>
+                    p.cosmeticFlags?.hasFragrance
+                      ? p.cosmeticFlags.fragranceTerms.join(', ')
+                      : t('categories.compare.noFlag', 'None'),
+                  tone: (p: ProductAnalysis) =>
+                    p.cosmeticFlags?.hasFragrance ? 'text-amber-700 dark:text-amber-400' : 'text-safe',
+                },
+                {
+                  key: 'cos-allergens',
+                  label: t('categories.compare.allergensRow', 'Common Allergens'),
+                  render: (p: ProductAnalysis) =>
+                    p.cosmeticFlags?.commonAllergens?.length
+                      ? p.cosmeticFlags.commonAllergens.join(', ')
+                      : t('categories.compare.noFlag', 'None'),
+                  tone: (p: ProductAnalysis) =>
+                    p.cosmeticFlags?.commonAllergens?.length
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-safe',
+                },
+                {
+                  key: 'skin-fit',
+                  label: t('categories.compare.skinFit', 'Skin-type cautions'),
+                  render: (p: ProductAnalysis) =>
+                    `${p.cosmeticFlags?.skinTypeWarnings?.length ?? 0}`,
+                  tone: (p: ProductAnalysis) =>
+                    (p.cosmeticFlags?.skinTypeWarnings?.length ?? 0) > 0
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-safe',
+                },
+              ].map((row) => (
+                <tr key={row.key}>
+                  <td className="px-5 py-3.5 font-medium text-foreground">{row.label}</td>
+                  {selectedProducts.map((p, idx) => (
+                    <td
+                      key={`${p.id}-${row.key}-${idx}`}
+                      className={`px-5 py-3.5 text-xs font-medium ${row.tone(p)}`}
+                    >
+                      {row.render(p)}
+                    </td>
+                  ))}
                 </tr>
-              );
-            })}
+              ))}
+
+            {activeCategory === 'supplements' &&
+              [
+                {
+                  key: 'caffeine',
+                  label: t('categories.compare.caffeineRow', 'Caffeine / serving'),
+                  render: (p: ProductAnalysis) =>
+                    typeof p.supplementFacts?.caffeineMgPerServing === 'number'
+                      ? `${p.supplementFacts.caffeineMgPerServing} mg`
+                      : t('categories.notAvailableOnPack', 'Not available on the pack'),
+                },
+                {
+                  key: 'added-sugar',
+                  label: t('categories.compare.addedSugarRow', 'Added sugar / serving'),
+                  render: (p: ProductAnalysis) =>
+                    typeof p.supplementFacts?.addedSugarGPerServing === 'number'
+                      ? `${p.supplementFacts.addedSugarGPerServing} g`
+                      : t('categories.notAvailableOnPack', 'Not available on the pack'),
+                },
+                {
+                  key: 'sweeteners',
+                  label: t('categories.compare.sweetenersRow', 'Sweeteners'),
+                  render: (p: ProductAnalysis) =>
+                    p.supplementFacts?.sweetenersDetected?.length
+                      ? p.supplementFacts.sweetenersDetected.join(', ')
+                      : t('categories.compare.noFlag', 'None'),
+                },
+                {
+                  key: 'protein',
+                  label: t('categories.compare.proteinRow', 'Protein / serving'),
+                  render: (p: ProductAnalysis) =>
+                    typeof p.supplementFacts?.proteinGPerServing === 'number'
+                      ? `${p.supplementFacts.proteinGPerServing} g`
+                      : t('categories.notAvailableOnPack', 'Not available on the pack'),
+                },
+              ].map((row) => (
+                <tr key={row.key}>
+                  <td className="px-5 py-3.5 font-medium text-foreground">{row.label}</td>
+                  {selectedProducts.map((p, idx) => (
+                    <td
+                      key={`${p.id}-${row.key}-${idx}`}
+                      className="px-5 py-3.5 font-mono text-xs text-foreground/85 tabular-nums"
+                    >
+                      {row.render(p)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+
+            {/* All 8 core nutrients normalized per 100 g (Food only) */}
+            {activeCategory === 'food' &&
+              CORE_NUTRITION_KEYS.map((key) => {
+                const meta = COMPARE_NUTRIENT_META[key];
+                const bestId = pickBestNutrientId(key, meta.lowerIsBetter);
+                return (
+                  <tr key={key}>
+                    <td className="px-5 py-3.5 font-medium text-foreground">
+                      {meta.label}{' '}
+                      <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                        / 100 g
+                      </span>
+                    </td>
+                    {selectedProducts.map((p, idx) => {
+                      const norm = normalizedByProduct.get(p.id);
+                      const metric = norm?.metrics.find((m) => m.key === key);
+                      const isBest = bestId === p.id;
+                      const missing = !metric || Boolean(metric.missingOnPack) || metric.per100gValue === null;
+                      return (
+                        <td
+                          key={`${p.id}-${key}-${idx}`}
+                          className={`px-5 py-3.5 text-xs ${
+                            isBest
+                              ? 'font-semibold text-safe'
+                              : 'text-foreground/85'
+                          }`}
+                        >
+                          {missing ? (
+                            <span className="italic text-slate-500 dark:text-slate-400">
+                              {t('result.notAvailableOnPack', NOT_AVAILABLE_LABEL)}
+                            </span>
+                          ) : (
+                            <div>
+                              <div className="font-mono tabular-nums">
+                                {formatNutrientDisplay(metric.per100gValue, meta.unit, false)}
+                              </div>
+                              {metric.perServingValue !== null &&
+                                metric.perServingValue !== undefined &&
+                                metric.perServingValue !== metric.per100gValue && (
+                                  <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                                    ({formatNutrientDisplay(metric.perServingValue, meta.unit, false)} / serving)
+                                  </div>
+                                )}
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
 
             <tr>
-              <td className="px-5 py-3.5 font-medium text-slate-900 dark:text-slate-100">
+              <td className="px-5 py-3.5 font-medium text-foreground">
                 Unique Ingredient Differences
               </td>
               {selectedProducts.map((p, idx) => {
@@ -598,7 +836,10 @@ export function ComparePage({ history, profile }: ComparePageProps) {
                 const items = [
                   ...(diff?.uniqueHarmful.map((n) => ({ n, tone: 'text-red-700 dark:text-red-400' })) || []),
                   ...(diff?.uniqueCaution.slice(0, 3).map((n) => ({ n, tone: 'text-amber-700 dark:text-amber-400' })) || []),
-                  ...(diff?.uniqueUnverified.slice(0, 2).map((n) => ({ n: `${n} (unverified)`, tone: 'text-slate-500 dark:text-slate-400' })) || []),
+                  ...(diff?.uniqueUnverified.slice(0, 2).map((n) => ({
+                    n: `${n} (${t('categories.uncertain', 'Uncertain')})`,
+                    tone: 'text-slate-500 dark:text-slate-400',
+                  })) || []),
                 ];
                 return (
                   <td
@@ -622,7 +863,7 @@ export function ComparePage({ history, profile }: ComparePageProps) {
             </tr>
 
             <tr>
-              <td className="px-5 py-3.5 font-medium text-slate-900 dark:text-slate-100">
+              <td className="px-5 py-3.5 font-medium text-foreground">
                 {t('compare.allergensLabel')}
               </td>
               {selectedProducts.map((p, idx) => {
@@ -657,6 +898,18 @@ export function ComparePage({ history, profile }: ComparePageProps) {
           </tbody>
         </table>
       </Card>
+
+      {activeCategory === 'supplements' && (
+        <p className="rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs leading-relaxed text-sky-950 dark:text-sky-100">
+          <strong className="font-bold">{t('categories.supplementFacts.disclaimerTitle')}: </strong>
+          {t('categories.supplementFacts.disclaimer')}
+        </p>
+      )}
+      {activeCategory === 'cosmetics' && (
+        <p className="rounded-2xl border border-border bg-muted/45 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+          {t('categories.cosmeticFlags.disclaimer')}
+        </p>
+      )}
     </div>
   );
 }

@@ -23,7 +23,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Mobile bottom navigation"
-      className="glass-pill-nav fixed bottom-3 left-3 right-3 z-40 rounded-full px-2 md:hidden"
+      className="glass-pill-nav fixed bottom-3 left-3 right-3 z-40 rounded-full border px-2 md:hidden"
     >
       <div className="grid h-16 grid-cols-5 items-center">
         {leftItems.map(({ to, label, icon: Icon, end }) => {
@@ -34,7 +34,7 @@ export function MobileBottomNav() {
               to={to}
               end={end}
               className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11px] font-medium transition-colors ${
-                isActive ? 'font-semibold text-primary' : 'text-muted-foreground hover:text-foreground'
+                isActive ? 'font-bold text-[#1F6E68] dark:text-[#7CD0C8]' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={isActive ? 2.2 : 1.75} aria-hidden="true" />
@@ -51,7 +51,7 @@ export function MobileBottomNav() {
           >
             <motion.span
               whileTap={{ scale: 0.94 }}
-              className={`bg-gradient-brand -mt-6 flex h-14 w-14 items-center justify-center rounded-full border-4 border-background text-white shadow-[0_10px_26px_-6px_hsl(160_84%_39%/0.65)] ${
+              className={`bg-gradient-brand -mt-6 flex h-14 w-14 items-center justify-center rounded-full border-4 border-background text-white shadow-[0_10px_24px_-4px_rgba(217,101,72,0.52)] ${
                 isScanActive ? 'ring-2 ring-primary/40 ring-offset-2 ring-offset-background' : ''
               }`}
             >
@@ -68,7 +68,7 @@ export function MobileBottomNav() {
               to={to}
               end={end}
               className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11px] font-medium transition-colors ${
-                isActive ? 'font-semibold text-primary' : 'text-muted-foreground hover:text-foreground'
+                isActive ? 'font-bold text-[#1F6E68] dark:text-[#7CD0C8]' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={isActive ? 2.2 : 1.75} aria-hidden="true" />

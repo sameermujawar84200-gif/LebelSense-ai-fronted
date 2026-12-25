@@ -1,6 +1,8 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Bookmark,
+  BookmarkCheck,
   Camera,
   Candy,
   ChevronDown,
@@ -9,6 +11,7 @@ import {
   Droplets,
   FlaskConical,
   GitCompare,
+  HeartPulse,
   ImageUp,
   Leaf,
   Lock,
@@ -29,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { AllergenBanner } from '../components/AllergenBanner';
 import { CameraCapture } from '../components/CameraCapture';
+import { CategoryBadge } from '../components/CategoryTabs';
 import { DetectorsPanel } from '../components/DetectorsPanel';
 import { HealthScoreGauge } from '../components/HealthScoreGauge';
 import { IngredientBadge } from '../components/IngredientBadge';
@@ -37,6 +41,7 @@ import { NutritionBars } from '../components/NutritionBars';
 import { PackDatesBlock } from '../components/PackDatesBlock';
 import { ProductImage } from '../components/ProductImage';
 import { ResultActionsBar } from '../components/ResultActionsBar';
+import { ServingPortionSimulator } from '../components/ServingPortionSimulator';
 import { SpokenSummaryCard } from '../components/SpokenSummaryCard';
 import { Badge, Button, Card, Input, Modal, Skeleton, Toast } from '../components/ui';
 import { WhyThisScorePanel } from '../components/WhyThisScorePanel';
@@ -64,9 +69,22 @@ import {
   logProductAsEaten,
   saveProductFeedback,
 } from '../utils/extraFeatures';
+import {
+  buildCosmeticFlagSummary,
+  buildSupplementFacts,
+  scoreProductByCategory,
+} from '../utils/categoryScoring';
+import {
+  analyzeProductNutrition,
+  evaluateProductForFamilyMembers,
+} from '../utils/featureSuite';
+import {
+  buildPlainLanguageVerdict,
+  buildSimulatedProduct,
+  simulateNutrientsForPortion,
+} from '../utils/portionSimulator';
 import { compressImageToJpeg } from '../utils/imageCompression';
 import { verifyOpenFoodFactsData } from '../utils/indianVerification';
-import { calculateExplainableScore } from '../utils/score';
 
 interface ResultPageProps {
   profile: UserProfilePreferences;
@@ -81,6 +99,7 @@ interface ResultPageProps {
     dates: { mfgDate?: string; expiryDate?: string; bestBeforeText?: string },
     fallbackProduct?: ProductAnalysis
   ) => void;
+  onToggleFavorite?: (id: string) => void;
 }
 
 const GOAL_MODES: HealthGoalMode[] = ['balanced', 'weightLoss', 'diabetic', 'kids', 'gym'];
@@ -120,6 +139,7 @@ export function ResultPage({
   onSetHealthGoal,
   onUpdateScanImage,
   onUpdateScanDates,
+  onToggleFavorite,
 }: ResultPageProps) {
   const { t } = useTranslation();
   const prefersReducedMotion = useReducedMotion();
@@ -194,6 +214,7 @@ export function ResultPage({
     });
     setExpandedIngredients(initialExpanded);
     setSafetyFilter('all');
+    setServings(1);
     const existingFeedback = loadFeedbackMap()[baseProduct.id];
     setFeedbackVote(existingFeedback?.vote ?? null);
     setFeedbackComment(existingFeedback?.comment ?? '');
@@ -224,37 +245,97 @@ export function ResultPage({
     e.target.value = '';
   };
 
+  const activeCategory = product?.productCategory ?? 'food';
+
   const scoreResult = useMemo(() => {
     if (!product) return null;
-    return calculateExplainableScore(
-      product.ingredients,
-      product.nutrition,
-      product.claims ?? [],
-      activeGoal,
-      {
-        servingSize: product.servingSize,
-        fssaiLicense: product.fssaiLicense,
-        isEstimatedFromFront: product.isEstimatedFromFront,
-        labelQualityIssue: product.labelQualityIssue,
-        analysisSource: product.analysisSource,
-        rawIngredientsText: product.rawIngredientsText,
-        nutritionBasis: product.nutritionBasis,
-      }
+    return scoreProductByCategory(product, {
+      goal: activeGoal,
+      skinType: profile.skinType,
+      cosmeticAllergies: profile.cosmeticAllergies,
+    });
+  }, [product, activeGoal, profile.skinType, profile.cosmeticAllergies]);
+
+  const portionMeta = useMemo(() => {
+    if (!product || activeCategory === 'cosmetics') {
+      return { hasAnyNutritionData: false, scaledGrams: null as number | null, servingUnit: 'g' as const };
+    }
+    const sim = simulateNutrientsForPortion(product, servings);
+    return {
+      hasAnyNutritionData: sim.hasAnyNutritionData,
+      scaledGrams: sim.scaledGrams,
+      servingUnit: sim.servingUnit,
+    };
+  }, [product, activeCategory, servings]);
+
+  const liveScoreResult = useMemo(() => {
+    if (!product || !scoreResult) return null;
+    if (activeCategory === 'cosmetics' || !portionMeta.hasAnyNutritionData || Math.abs(servings - 1) < 0.01) {
+      return scoreResult;
+    }
+    const simulatedProduct = buildSimulatedProduct(product, servings);
+    return scoreProductByCategory(simulatedProduct, {
+      goal: activeGoal,
+      skinType: profile.skinType,
+      cosmeticAllergies: profile.cosmeticAllergies,
+    });
+  }, [product, scoreResult, activeCategory, portionMeta.hasAnyNutritionData, servings, activeGoal, profile.skinType, profile.cosmeticAllergies]);
+
+  const activePortionLabel = useMemo(() => {
+    if (activeCategory === 'cosmetics' || !portionMeta.hasAnyNutritionData || Math.abs(servings - 1) < 0.01) {
+      return undefined;
+    }
+    return portionMeta.scaledGrams !== null
+      ? `${servings}× (${portionMeta.scaledGrams} ${portionMeta.servingUnit})`
+      : `${servings}× serving`;
+  }, [activeCategory, portionMeta, servings]);
+
+  const plainVerdict = useMemo(() => {
+    if (!liveScoreResult) return '';
+    return buildPlainLanguageVerdict(
+      liveScoreResult.score,
+      liveScoreResult.loweredBy,
+      liveScoreResult.raisedBy,
+      activeCategory
     );
-  }, [product, activeGoal]);
+  }, [liveScoreResult, activeCategory]);
+
+  const cosmeticFlags = useMemo(() => {
+    if (!product || activeCategory !== 'cosmetics') return null;
+    return buildCosmeticFlagSummary(product.ingredients, {
+      skinType: profile.skinType,
+      cosmeticAllergies: profile.cosmeticAllergies,
+    });
+  }, [product, activeCategory, profile.skinType, profile.cosmeticAllergies]);
+
+  const supplementFacts = useMemo(() => {
+    if (!product || activeCategory !== 'supplements') return null;
+    return (
+      product.supplementFacts ||
+      buildSupplementFacts({
+        ingredients: product.ingredients,
+        rawText: product.rawIngredientsText,
+        servingSize: product.servingSize,
+        nutrition: product.nutrition,
+      })
+    );
+  }, [product, activeCategory]);
 
   const offVerification = useMemo(
-    () => (product ? product.offVerification || verifyOpenFoodFactsData(product) : null),
-    [product]
+    () =>
+      product && activeCategory === 'food'
+        ? product.offVerification || verifyOpenFoodFactsData(product)
+        : null,
+    [product, activeCategory]
   );
 
   const hiddenSugars = useMemo(() => {
-    if (!product) return [];
+    if (!product || activeCategory !== 'food') return [];
     return detectHiddenSugars(
       product.rawIngredientsText || product.ingredients.map((i) => i.name).join(', '),
       product.ingredients
     );
-  }, [product]);
+  }, [product, activeCategory]);
 
   const claimFlags = useMemo(() => {
     if (!product) return [];
@@ -288,8 +369,26 @@ export function ResultPage({
 
   const alternatives = useMemo(() => {
     if (!product || !scoreResult || scoreResult.score >= 85) return [];
+    if (activeCategory !== 'food') {
+      return history
+        .filter(
+          (item) =>
+            item.id !== product.id &&
+            (item.productCategory ?? 'food') === activeCategory &&
+            item.healthScore > scoreResult.score
+        )
+        .slice(0, 4)
+        .map((item) => ({
+          id: item.id,
+          name: item.name,
+          score: item.healthScore,
+          reason: item.summary,
+          linkedProductId: item.id,
+          imageUrl: item.imageUrl,
+        }));
+    }
     return getHealthierAlternatives(product, history);
-  }, [product, scoreResult, history]);
+  }, [product, scoreResult, history, activeCategory]);
 
   const handleLogIntake = () => {
     if (!product) return;
@@ -367,8 +466,8 @@ export function ResultPage({
       <div className="sticky top-[80px] z-30 hidden px-4 sm:block sm:px-6">
         <div className="glass-pill-nav mx-auto flex max-w-[1200px] items-center justify-between gap-4 rounded-full px-5 py-2.5">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="font-display text-sm font-extrabold text-primary tabular-nums">
-              {scoreResult.score}/100
+            <span className="font-display text-sm font-extrabold text-[#D96548] tabular-nums dark:text-[#F6B49F]">
+              {(liveScoreResult ?? scoreResult).score}/100
             </span>
             <span className="text-border" aria-hidden="true">
               |
@@ -381,7 +480,7 @@ export function ResultPage({
               {t('result.safetyCounts.caution')} · {breakdown.harmful}{' '}
               {t('result.safetyCounts.harmful')}
               {breakdown.unverified > 0
-                ? ` · ${breakdown.unverified} ${t('result.safetyCounts.unverifiedShort', 'Unverified')}`
+                ? ` · ${breakdown.unverified} ${t('categories.uncertain', 'Uncertain')}`
                 : ''})
             </span>
           </div>
@@ -409,7 +508,37 @@ export function ResultPage({
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
-            <ResultActionsBar product={product} scoreResult={scoreResult} alerts={alerts} />
+            {onToggleFavorite && (
+              <Button
+                variant={product.isFavorite ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={() => onToggleFavorite(product.id)}
+                className={product.isFavorite ? 'border-primary/40 text-primary' : ''}
+              >
+                {product.isFavorite ? (
+                  <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {product.isFavorite
+                    ? t('suite.shelf.savedOnShelf')
+                    : t('suite.shelf.saveToShelf')}
+                </span>
+              </Button>
+            )}
+            <ResultActionsBar
+              product={product}
+              scoreResult={scoreResult}
+              alerts={alerts}
+              affectedFamilyNames={
+                familyMembers.length > 0
+                  ? evaluateProductForFamilyMembers(product, familyMembers)
+                      .filter((m) => m.status === 'affected')
+                      .map((m) => m.memberName)
+                  : []
+              }
+            />
             <Link
               to={`/compare?a=${encodeURIComponent(product.id)}`}
               className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-border bg-card px-3.5 text-xs font-semibold text-foreground card-soft-shadow transition-colors hover:bg-muted sm:hidden"
@@ -569,11 +698,41 @@ export function ResultPage({
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
               className="grid grid-cols-1 gap-6 lg:grid-cols-3"
             >
-              <Card className="flex items-center justify-center p-6 sm:p-8">
-                <HealthScoreGauge score={scoreResult.score} />
+              <Card className="flex items-center justify-center p-6 sm:p-7 lg:col-span-3">
+                <div className="flex w-full flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <HealthScoreGauge
+                      score={liveScoreResult ? liveScoreResult.score : scoreResult.score}
+                      baselineScore={scoreResult.score}
+                      verdict={plainVerdict}
+                      portionLabel={activePortionLabel}
+                      layout="horizontal"
+                      size={162}
+                    />
+                  </div>
+                  {activeCategory !== 'cosmetics' && portionMeta.hasAnyNutritionData && (
+                    <div className="shrink-0 rounded-2xl border border-[#E5D9CC] bg-[#F9F7F5] px-4 py-3 text-xs dark:border-border dark:bg-secondary/60 lg:w-[230px]">
+                      <p className="font-semibold text-foreground">
+                        {t('simulator.quickPortionHint', 'Try a different portion')}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                        {t(
+                          'simulator.quickPortionSub',
+                          'Slide below to see sugar, calories, daily limits & score update live.'
+                        )}
+                      </p>
+                      <a
+                        href="#serving-simulator"
+                        className="mt-2 inline-flex items-center gap-1 font-semibold text-[#1F6E68] underline-offset-2 hover:underline dark:text-[#7CD0C8]"
+                      >
+                        {t('simulator.jumpToSlider', 'Adjust serving size ↓')}
+                      </a>
+                    </div>
+                  )}
+                </div>
               </Card>
 
-          <Card className="flex flex-col justify-between gap-5 p-6 lg:col-span-2">
+          <Card className="flex flex-col justify-between gap-5 p-6 lg:col-span-3">
             <div className="flex flex-col gap-5 sm:flex-row">
               <div className="flex shrink-0 flex-col gap-2">
                 <ProductImage
@@ -585,7 +744,7 @@ export function ResultPage({
                   imageSource={product.imageSource}
                   loading="eager"
                   zoomable
-                  className="aspect-square w-36 rounded-2xl border border-slate-200/80 shadow-xs dark:border-slate-800 sm:w-44"
+                  className="aspect-square w-36 rounded-2xl border border-slate-200/80 shadow-xs dark:border-border sm:w-44"
                 />
                 <input
                   ref={fileInputRef}
@@ -599,7 +758,7 @@ export function ResultPage({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-200 dark:hover:bg-slate-800"
+                    className="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-200 dark:hover:bg-slate-800"
                   >
                     <ImageUp className="h-3.5 w-3.5 text-primary dark:text-emerald-400" strokeWidth={1.75} aria-hidden="true" />
                     <span>{t('result.replacePhotoBtn')}</span>
@@ -608,7 +767,7 @@ export function ResultPage({
                     type="button"
                     onClick={() => setCameraRetakeOpen(true)}
                     aria-label="Retake product photo with camera"
-                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-card text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-200 dark:hover:bg-slate-800"
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-card text-slate-700 transition-colors hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-200 dark:hover:bg-slate-800"
                   >
                     <Camera className="h-3.5 w-3.5 text-primary dark:text-emerald-400" strokeWidth={1.75} aria-hidden="true" />
                   </button>
@@ -616,6 +775,9 @@ export function ResultPage({
               </div>
 
               <div className="min-w-0 flex-1">
+                <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                  <CategoryBadge category={activeCategory} />
+                </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   <span>{product.brand}</span>
                   <span className="mx-1.5" aria-hidden="true">
@@ -632,12 +794,16 @@ export function ResultPage({
                       </span>
                     </>
                   )}
-                  <span className="mx-1.5" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    {t('result.fssaiLicense')} {product.fssaiLicense}
-                  </span>
+                  {activeCategory === 'food' && product.fssaiLicense && (
+                    <>
+                      <span className="mx-1.5" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {t('result.fssaiLicense')} {product.fssaiLicense}
+                      </span>
+                    </>
+                  )}
                 </p>
                 <h1 className="mt-1 font-display text-2xl font-bold text-foreground dark:text-slate-100 sm:text-[28px]">
                   {product.name}
@@ -690,30 +856,34 @@ export function ResultPage({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4 text-xs text-slate-600 dark:border-slate-800/80 dark:text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4 text-xs text-slate-600 dark:border-border/80 dark:text-slate-400">
               <div className="flex flex-wrap items-center gap-2">
                 <span>
                   {t('result.servingSize')}:{' '}
-                  <strong className="text-slate-900 dark:text-slate-100">
+                  <strong className="text-foreground">
                     {product.servingSize}
                   </strong>
                 </span>
-                {product.isVegetarian && (
+                {activeCategory === 'food' && product.isVegetarian && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span>{t('result.dietTags.veg')}</span>
                   </>
                 )}
-                {product.isVegan && (
+                {activeCategory === 'food' && product.isVegan && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span>{t('result.dietTags.vegan')}</span>
                   </>
                 )}
-                <span aria-hidden="true">·</span>
-                <span>
-                  {product.isJainFriendly ? t('result.dietTags.jain') : t('result.dietTags.notJain')}
-                </span>
+                {activeCategory === 'food' && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {product.isJainFriendly ? t('result.dietTags.jain') : t('result.dietTags.notJain')}
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -729,33 +899,35 @@ export function ResultPage({
                   </span>
                   {breakdown.unverified > 0 && (
                     <span className="text-slate-600 dark:text-slate-300">
-                      {breakdown.unverified} {t('result.safetyCounts.unverifiedShort', 'Unverified')}
+                      {breakdown.unverified} {t('categories.uncertain', 'Uncertain')}
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <select
-                    aria-label={t('extras.intakeServingsLabel')}
-                    value={servings}
-                    onChange={(e) => setServings(Number(e.target.value))}
-                    className="h-8 cursor-pointer rounded-lg border border-border bg-card px-2 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-200"
-                  >
-                    <option value={0.5}>0.5x</option>
-                    <option value={1}>1x</option>
-                    <option value={2}>2x</option>
-                  </select>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={handleLogIntake}
-                    data-testid="log-intake-btn"
-                  >
-                    <Utensils className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                    <span>{t('extras.intakeLogBtn')}</span>
-                  </Button>
-                </div>
+                {activeCategory === 'food' && (
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label={t('extras.intakeServingsLabel')}
+                      value={servings}
+                      onChange={(e) => setServings(Number(e.target.value))}
+                      className="h-8 cursor-pointer rounded-lg border border-border bg-card px-2 font-mono text-[11px] font-semibold text-slate-700 dark:border-border dark:bg-card dark:text-slate-200"
+                    >
+                      <option value={0.5}>0.5x</option>
+                      <option value={1}>1x</option>
+                      <option value={2}>2x</option>
+                    </select>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleLogIntake}
+                      data-testid="log-intake-btn"
+                    >
+                      <Utensils className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                      <span>{t('extras.intakeLogBtn')}</span>
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           </Card>
@@ -763,8 +935,167 @@ export function ResultPage({
           )}
         </AnimatePresence>
 
-        {/* Transparent Explainable Score Breakdown */}
-        <WhyThisScorePanel scoreResult={scoreResult} />
+        {/* Interactive Serving & Portion Simulator + Live Daily-Limit Bars */}
+        {activeCategory !== 'cosmetics' && portionMeta.hasAnyNutritionData && liveScoreResult && (
+          <Card id="serving-simulator" className="scroll-mt-24 p-6">
+            <ServingPortionSimulator
+              product={product}
+              multiplier={servings}
+              onMultiplierChange={setServings}
+              liveScore={liveScoreResult.score}
+              baselineScore={scoreResult.score}
+            />
+          </Card>
+        )}
+
+        {/* Transparent Explainable Score Breakdown (Positives vs Concerns) */}
+        <WhyThisScorePanel
+          scoreResult={liveScoreResult ?? scoreResult}
+          category={activeCategory}
+          portionLabel={activePortionLabel}
+        />
+
+        {/* AI Nutrition Summary (Food & Supplements) + Buying Criteria Link */}
+        {(() => {
+          const nutritionInsight = analyzeProductNutrition(product);
+          return (
+            <Card className="space-y-4 p-5 sm:p-6">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2.5">
+                  <HeartPulse className="h-5 w-5 text-primary" aria-hidden="true" />
+                  <h2 className="font-display text-lg font-bold text-foreground">
+                    {t('suite.nutrition.title')}
+                  </h2>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {nutritionInsight.applicable && (
+                    <Link to={`/ai-nutrition?id=${encodeURIComponent(product.id)}`}>
+                      <Button variant="secondary" size="sm" className="min-h-[40px]">
+                        {t('suite.nutrition.openFullPage')}
+                      </Button>
+                    </Link>
+                  )}
+                  <Link to={`/recommendations?id=${encodeURIComponent(product.id)}`}>
+                    <Button variant="outline" size="sm" className="min-h-[40px]">
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('suite.recommendations.openPage')}
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+
+              {nutritionInsight.applicable ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="rounded-xl bg-emerald-500/10 p-4">
+                    <p className="mb-2 text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                      {t('suite.nutrition.strengthsTitle')}
+                    </p>
+                    {nutritionInsight.strengths.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        {t('suite.nutrition.noStrengths')}
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5 text-sm text-foreground">
+                        {nutritionInsight.strengths.slice(0, 4).map((s) => (
+                          <li key={s.id} className="flex justify-between gap-2">
+                            <span>{t(s.titleKey)}</span>
+                            <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                              {s.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div className="rounded-xl bg-amber-500/10 p-4">
+                    <p className="mb-2 text-sm font-bold text-amber-800 dark:text-amber-300">
+                      {t('suite.nutrition.concernsTitle')}
+                    </p>
+                    {nutritionInsight.concerns.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        {t('suite.nutrition.noConcerns')}
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5 text-sm text-foreground">
+                        {nutritionInsight.concerns.slice(0, 4).map((c) => (
+                          <li key={c.id} className="flex justify-between gap-2">
+                            <span>{t(c.titleKey)}</span>
+                            <span className="font-mono text-xs font-semibold text-amber-800 dark:text-amber-300">
+                              {c.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {t(nutritionInsight.disclaimerKey)}
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">{t(nutritionInsight.disclaimerKey)}</p>
+            </Card>
+          );
+        })()}
+
+        {/* Family Impact Panel (shows who is affected) */}
+        {familyMembers.length > 0 && (
+          <Card className="space-y-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Users className="h-5 w-5 text-primary" aria-hidden="true" />
+                <h2 className="font-display text-lg font-bold text-foreground">
+                  {t('suite.family.impactPreviewTitle')}
+                </h2>
+              </div>
+              <Link to="/family">
+                <Button variant="outline" size="sm" className="min-h-[40px]">
+                  {t('suite.menu.familyProfiles')}
+                </Button>
+              </Link>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {evaluateProductForFamilyMembers(product, familyMembers).map((imp) => (
+                <div
+                  key={imp.memberId}
+                  className={`rounded-xl border p-3.5 ${
+                    imp.status === 'affected'
+                      ? 'border-rose-500/40 bg-rose-500/10'
+                      : imp.status === 'caution'
+                        ? 'border-amber-500/40 bg-amber-500/10'
+                        : 'border-emerald-500/30 bg-emerald-500/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-sm font-bold text-foreground">
+                      {imp.memberName}
+                    </span>
+                    <Badge
+                      tone={
+                        imp.status === 'affected'
+                          ? 'harmful'
+                          : imp.status === 'caution'
+                            ? 'caution'
+                            : 'safe'
+                      }
+                      className="text-[11px]"
+                    >
+                      {imp.status === 'affected'
+                        ? t('suite.family.statusAffected')
+                        : imp.status === 'caution'
+                          ? t('suite.family.statusCaution')
+                          : t('suite.family.statusClear')}
+                    </Badge>
+                  </div>
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    {imp.reasons.length > 0 ? imp.reasons[0] : t('suite.family.noReasons')}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
 
         {/* Indian Food & Open Food Facts Verification Card */}
         {offVerification && (
@@ -781,7 +1112,7 @@ export function ResultPage({
               <span
                 className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${
                   offVerification.overallStatus === 'Verified'
-                    ? 'border-emerald-300 bg-emerald-50 text-[#047857] dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    ? 'border-emerald-300 bg-emerald-50 text-primary-text dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
                     : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
                 }`}
               >
@@ -795,16 +1126,16 @@ export function ResultPage({
               {offVerification.checks.map((chk) => (
                 <div
                   key={chk.key}
-                  className="rounded-xl border border-slate-200 bg-muted/50 p-3.5 dark:border-slate-800 dark:bg-[#0B130F]"
+                  className="rounded-xl border border-slate-200 bg-muted/50 p-3.5 dark:border-border dark:bg-card"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="text-xs font-semibold text-foreground">
                       {chk.label}
                     </span>
                     <span
                       className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
                         chk.status === 'Verified'
-                          ? 'bg-emerald-100 text-[#047857] dark:bg-emerald-950/70 dark:text-emerald-300'
+                          ? 'bg-emerald-100 text-primary-text dark:bg-emerald-950/70 dark:text-emerald-300'
                           : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
                       }`}
                     >
@@ -820,30 +1151,261 @@ export function ResultPage({
           </Card>
         )}
 
-        {/* Hidden Sugars & Misleading Claims Detectors */}
-        <DetectorsPanel hiddenSugars={hiddenSugars} claimFlags={claimFlags} />
+        {/* Cosmetics: Safety Flags & Skin Profile Card */}
+        {cosmeticFlags && (
+          <Card data-testid="cosmetic-flags-card" className="space-y-4 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-foreground">
+                  {t('categories.cosmeticFlags.title', 'Cosmetic Safety Flags')}
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {t('categories.cosmeticFlags.subtitle')}
+                </p>
+              </div>
+              <Badge tone="neutral">
+                {t('categories.skinProfile.skinTypeLabel', 'Skin type')}:{' '}
+                {t(`categories.skinProfile.skinTypes.${profile.skinType || 'normal'}`)}
+              </Badge>
+            </div>
 
-        {/* Dedicated Section: Ingredients That Need Further Checking */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                {
+                  key: 'parabens',
+                  label: t('categories.cosmeticFlags.parabens', 'Parabens'),
+                  items: cosmeticFlags.parabens,
+                },
+                {
+                  key: 'sulfates',
+                  label: t('categories.cosmeticFlags.sulfates', 'Sulfates'),
+                  items: cosmeticFlags.sulfates,
+                },
+                {
+                  key: 'fragrance',
+                  label: t('categories.cosmeticFlags.fragrance', 'Fragrance / Parfum'),
+                  items: cosmeticFlags.fragranceTerms,
+                },
+                {
+                  key: 'allergens',
+                  label: t('categories.cosmeticFlags.commonAllergens', 'Common Allergens'),
+                  items: cosmeticFlags.commonAllergens,
+                },
+              ].map((flag) => {
+                const found = flag.items.length > 0;
+                return (
+                  <div
+                    key={flag.key}
+                    className={`rounded-2xl border p-4 ${
+                      found
+                        ? 'border-amber-500/35 bg-amber-500/10'
+                        : 'border-emerald-500/25 bg-emerald-500/8'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">{flag.label}</span>
+                      <Badge tone={found ? 'caution' : 'safe'} className="px-2 py-0.5 text-[10px]">
+                        {found
+                          ? t('categories.cosmeticFlags.detected', 'Detected')
+                          : t('categories.cosmeticFlags.noneFound', 'None detected')}
+                      </Badge>
+                    </div>
+                    {found && (
+                      <p className="mt-2 text-[11px] leading-relaxed text-foreground/85">
+                        {flag.items.join(', ')}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {cosmeticFlags.allergyConflicts.length > 0 && (
+              <div className="rounded-2xl border border-red-500/35 bg-red-500/10 p-4 text-xs text-red-900 dark:text-red-200">
+                <p className="flex items-center gap-1.5 font-bold">
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{t('categories.cosmeticFlags.allergyConflict')}</span>
+                </p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-5">
+                  {cosmeticFlags.allergyConflicts.map((c) => (
+                    <li key={c.allergy}>
+                      <strong>{t(`categories.skinProfile.allergies.${c.allergy}`, c.allergy)}:</strong>{' '}
+                      {c.matchedIngredients.join(', ')}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {cosmeticFlags.skinTypeWarnings.length > 0 ? (
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-950 dark:text-amber-100">
+                <p className="font-bold">
+                  {t('categories.cosmeticFlags.skinTypeWarning')} (
+                  {t(`categories.skinProfile.skinTypes.${profile.skinType || 'normal'}`)})
+                </p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-5">
+                  {cosmeticFlags.skinTypeWarnings.map((w, i) => (
+                    <li key={`${w.ingredient}-${i}`}>
+                      <strong>{w.ingredient}:</strong> {w.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : cosmeticFlags.allergyConflicts.length === 0 ? (
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                {t('categories.cosmeticFlags.noPersonalConflicts')}
+              </p>
+            ) : null}
+
+            <p className="rounded-xl border border-border bg-muted/45 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+              {t('categories.cosmeticFlags.disclaimer')}
+            </p>
+          </Card>
+        )}
+
+        {/* Supplements: Per-Serving Facts & Strict No-Medical/No-Dosage Disclaimer */}
+        {supplementFacts && (
+          <Card data-testid="supplement-facts-card" className="space-y-4 p-6">
+            <div>
+              <h2 className="font-display text-lg font-bold text-foreground">
+                {t('categories.supplementFacts.title', 'Per-Serving Supplement Facts')}
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {t('categories.supplementFacts.subtitle')}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-sky-500/35 bg-sky-500/10 p-4 text-xs text-sky-950 dark:text-sky-100">
+              <p className="font-bold">{t('categories.supplementFacts.disclaimerTitle')}</p>
+              <p className="mt-1 leading-relaxed">{t('categories.supplementFacts.disclaimer')}</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {[
+                {
+                  key: 'serving',
+                  label: t('categories.supplementFacts.servingSize', 'Serving size'),
+                  val: supplementFacts.servingSize || null,
+                },
+                {
+                  key: 'caffeine',
+                  label: t('categories.supplementFacts.caffeine', 'Caffeine'),
+                  val:
+                    typeof supplementFacts.caffeineMgPerServing === 'number'
+                      ? `${supplementFacts.caffeineMgPerServing} mg`
+                      : null,
+                },
+                {
+                  key: 'addedSugar',
+                  label: t('categories.supplementFacts.addedSugar', 'Added sugar'),
+                  val:
+                    typeof supplementFacts.addedSugarGPerServing === 'number'
+                      ? `${supplementFacts.addedSugarGPerServing} g`
+                      : null,
+                },
+                {
+                  key: 'totalSugar',
+                  label: t('categories.supplementFacts.totalSugar', 'Total sugar'),
+                  val:
+                    typeof supplementFacts.totalSugarGPerServing === 'number'
+                      ? `${supplementFacts.totalSugarGPerServing} g`
+                      : null,
+                },
+                {
+                  key: 'protein',
+                  label: t('categories.supplementFacts.protein', 'Protein'),
+                  val:
+                    typeof supplementFacts.proteinGPerServing === 'number'
+                      ? `${supplementFacts.proteinGPerServing} g`
+                      : null,
+                },
+                {
+                  key: 'calories',
+                  label: t('categories.supplementFacts.calories', 'Calories'),
+                  val:
+                    typeof supplementFacts.caloriesPerServing === 'number'
+                      ? `${supplementFacts.caloriesPerServing} kcal`
+                      : null,
+                },
+                {
+                  key: 'sodium',
+                  label: t('categories.supplementFacts.sodium', 'Sodium'),
+                  val:
+                    typeof supplementFacts.sodiumMgPerServing === 'number'
+                      ? `${supplementFacts.sodiumMgPerServing} mg`
+                      : null,
+                },
+              ].map((row) => (
+                <div key={row.key} className="rounded-2xl border border-border bg-muted/40 p-3.5">
+                  <p className="text-[11px] font-semibold text-muted-foreground">{row.label}</p>
+                  <p className="mt-1 font-mono text-sm font-bold text-foreground tabular-nums">
+                    {row.val ?? (
+                      <span className="font-sans text-xs font-medium italic text-muted-foreground">
+                        {t('categories.notAvailableOnPack', 'Not available on the pack')}
+                      </span>
+                    )}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border border-border bg-muted/35 p-4 text-xs">
+              <p className="font-bold text-foreground">
+                {t('categories.supplementFacts.sweeteners', 'Sweeteners')}
+              </p>
+              {supplementFacts.sweetenersDetected.length === 0 ? (
+                <p className="mt-1 text-muted-foreground">
+                  {t('categories.supplementFacts.noneDetected', 'None detected')}
+                </p>
+              ) : (
+                <div className="mt-2 space-y-1.5">
+                  {supplementFacts.artificialSweeteners.length > 0 && (
+                    <p className="text-amber-800 dark:text-amber-300">
+                      <span className="font-semibold">
+                        {t('categories.supplementFacts.artificialSweeteners')}:{' '}
+                      </span>
+                      {supplementFacts.artificialSweeteners.join(', ')}
+                    </p>
+                  )}
+                  {supplementFacts.naturalSweeteners.length > 0 && (
+                    <p className="text-emerald-700 dark:text-emerald-300">
+                      <span className="font-semibold">
+                        {t('categories.supplementFacts.naturalSweeteners')}:{' '}
+                      </span>
+                      {supplementFacts.naturalSweeteners.join(', ')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </Card>
+        )}
+
+        {/* Hidden Sugars & Misleading Claims Detectors (Food only) */}
+        {activeCategory === 'food' && (
+          <DetectorsPanel hiddenSugars={hiddenSugars} claimFlags={claimFlags} />
+        )}
+
+        {/* Dedicated Section: Uncertain Ingredients */}
         {unverifiedIngredients.length > 0 && (
           <Card
             data-testid="needs-checking-section"
-            className="border-slate-300/90 bg-slate-50/75 p-6 dark:border-slate-700 dark:bg-slate-900/50"
+            className="border-slate-300/90 bg-slate-50/75 p-6 dark:border-border dark:bg-slate-900/50"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="font-display text-lg font-bold text-foreground">
                   {t('result.needsCheckingTitle', 'Ingredients that need further checking')}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                   {t(
-                    'result.needsCheckingDesc',
-                    'These items could not be matched with high confidence in the FSSAI database and are kept grey/unverified rather than marked harmful automatically.'
+                    'categories.uncertainHint',
+                    'Not matched in our database yet — marked uncertain, not dangerous.'
                   )}
                 </p>
               </div>
-              <span className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-semibold text-slate-700 tabular-nums dark:border-slate-700 dark:bg-[#111A15] dark:text-slate-200">
-                {unverifiedIngredients.length}{' '}
-                {t('result.safetyCounts.unverifiedShort', 'Unverified')}
+              <span className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-semibold text-slate-700 tabular-nums dark:border-border dark:bg-secondary dark:text-slate-200">
+                {unverifiedIngredients.length} {t('categories.uncertain', 'Uncertain')}
               </span>
             </div>
 
@@ -851,11 +1413,11 @@ export function ResultPage({
               {unverifiedIngredients.map((item) => (
                 <li
                   key={`needs-check-${item.id}`}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 dark:border-slate-800 dark:bg-[#0B130F]"
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-4 dark:border-border dark:bg-card"
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      <span className="font-display text-sm font-bold text-foreground">
                         {item.name}
                         {item.insNumber ? ` (${item.insNumber})` : ''}
                       </span>
@@ -873,7 +1435,7 @@ export function ResultPage({
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
+                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] dark:border-border">
                     {typeof item.matchConfidence === 'number' && (
                       <span className="font-mono text-slate-500 tabular-nums dark:text-slate-400">
                         {t('result.matchConfidenceLabel', { pct: item.matchConfidence })}
@@ -896,7 +1458,7 @@ export function ResultPage({
 
         {/* Ingredients List (Filter Chips + Expandable Cards + AI Explainer) & Nutrition Bars */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className="p-6 lg:col-span-7">
+          <Card className={activeCategory === 'cosmetics' ? 'p-6 lg:col-span-12' : 'p-6 lg:col-span-7'}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -934,7 +1496,7 @@ export function ResultPage({
                       ? [
                           {
                             key: 'unverified' as const,
-                            label: t('result.safetyCounts.unverifiedShort', 'Unverified'),
+                            label: t('categories.uncertain', 'Uncertain'),
                             count: breakdown.unverified,
                           },
                         ]
@@ -1029,14 +1591,14 @@ export function ResultPage({
                   <li
                     key={ing.id}
                     id={`ing-row-${ing.id}`}
-                    className="overflow-hidden rounded-xl border border-slate-200/85 bg-muted/50 transition-colors dark:border-slate-800 dark:bg-[#0B130F]"
+                    className="overflow-hidden rounded-xl border border-slate-200/85 bg-muted/50 transition-colors dark:border-border dark:bg-card"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
                       <button
                         type="button"
                         aria-expanded={isExpanded}
                         onClick={() => toggleExpand(ing.id)}
-                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-emerald-600"
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
                       >
                         <ChevronDown
                           className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 ${
@@ -1080,7 +1642,7 @@ export function ResultPage({
                         {sourceTags.map((tag) => (
                           <span
                             key={tag}
-                            className="rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-[#111A15] dark:text-slate-300"
+                            className="rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:border-border dark:bg-secondary dark:text-slate-300"
                           >
                             {tag}
                           </span>
@@ -1105,7 +1667,7 @@ export function ResultPage({
                           animate={{ opacity: 1, height: 'auto' }}
                           exit={{ opacity: 0, height: 0 }}
                           transition={{ duration: 0.18 }}
-                          className="space-y-1.5 overflow-hidden border-t border-slate-200/65 bg-white/80 px-4 py-3 dark:border-slate-800/80 dark:bg-[#111A15]/60"
+                          className="space-y-1.5 overflow-hidden border-t border-slate-200/65 bg-white/80 px-4 py-3 dark:border-border/80 dark:bg-secondary/60"
                         >
                           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                             {ing.explanation}
@@ -1148,22 +1710,24 @@ export function ResultPage({
             </ul>
           </Card>
 
-          <Card className="p-6 lg:col-span-5">
-            <h2 className="font-display text-lg font-bold text-foreground dark:text-slate-100">
-              {t('result.nutritionTitle')}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              {t('result.servingSize')}: {product.servingSize}
-            </p>
-            <div className="mt-5">
-              <NutritionBars
-                metrics={product.nutrition}
-                servingSize={product.servingSize}
-                nutritionBasis={product.nutritionBasis}
-                analysisSource={product.analysisSource}
-              />
-            </div>
-          </Card>
+          {activeCategory !== 'cosmetics' && (
+            <Card className="p-6 lg:col-span-5">
+              <h2 className="font-display text-lg font-bold text-foreground dark:text-slate-100">
+                {t('result.nutritionTitle')}
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {t('result.servingSize')}: {product.servingSize}
+              </p>
+              <div className="mt-5">
+                <NutritionBars
+                  metrics={product.nutrition}
+                  servingSize={product.servingSize}
+                  nutritionBasis={product.nutritionBasis}
+                  analysisSource={product.analysisSource}
+                />
+              </div>
+            </Card>
+          )}
         </div>
 
         {/* Healthier Alternatives Carousel with Product Images */}
@@ -1230,7 +1794,7 @@ export function ResultPage({
                             className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.03]"
                           />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-emerald-500/10 to-teal-500/15 text-primary">
+                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FCEEE3] to-[#F7D7C2]/70 text-primary dark:from-[#3A241C] dark:to-[#2B1D17]">
                             <Leaf className="h-8 w-8" strokeWidth={1.6} aria-hidden="true" />
                           </div>
                         )}
@@ -1310,7 +1874,7 @@ export function ResultPage({
                   className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
                     feedbackVote === 'down'
                       ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-600 dark:bg-amber-950/50 dark:text-amber-200'
-                      : 'border-border bg-card text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0B130F] dark:text-slate-300'
+                      : 'border-border bg-card text-slate-700 hover:bg-slate-50 dark:border-border dark:bg-card dark:text-slate-300'
                   }`}
                 >
                   <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1391,37 +1955,37 @@ export function ResultPage({
         />
       </div>
 
-      {/* Sticky Bottom Action Bar */}
-      <div className="sticky bottom-20 z-30 mt-6 px-3 sm:px-6 md:bottom-4">
+      {/* Bottom Action Bar (mobile only — desktop already shows top sticky pill) */}
+      <div className="mt-6 px-1 sm:hidden">
         <div className="glass-pill-nav mx-auto flex max-w-[1200px] items-center justify-between gap-3 rounded-full px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <Badge
               tone={
-                scoreResult.score >= 70
+                (liveScoreResult ?? scoreResult).score >= 65
                   ? 'safe'
-                  : scoreResult.score >= 45
+                  : (liveScoreResult ?? scoreResult).score >= 45
                     ? 'caution'
                     : 'harmful'
               }
               className="tabular-nums"
             >
-              {scoreResult.score}/100
+              {(liveScoreResult ?? scoreResult).score}/100
             </Badge>
-            <p className="truncate font-display text-xs font-bold text-foreground sm:text-sm">
+            <p className="truncate font-display text-xs font-bold text-foreground">
               {product.name}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Link
               to={`/compare?a=${encodeURIComponent(product.id)}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+              aria-label={t('result.compareBtn')}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-muted"
             >
               <GitCompare className="h-3.5 w-3.5" strokeWidth={1.85} aria-hidden="true" />
-              <span className="hidden sm:inline">{t('result.compareBtn')}</span>
             </Link>
             <Link
               to="/scan"
-              className="bg-gradient-brand inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white shadow-[0_6px_18px_-6px_hsl(160_84%_39%/0.55)] transition-all active:scale-[0.97]"
+              className="bg-gradient-brand inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white shadow-[0_6px_18px_-4px_rgba(217,101,72,0.45)] transition-all active:scale-[0.97]"
             >
               <Camera className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
               <span>{t('nav.scan')}</span>

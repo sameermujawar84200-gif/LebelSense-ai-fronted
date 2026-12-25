@@ -6,18 +6,113 @@ export interface CompressedImageResult {
   compressedBytes: number;
 }
 
+export type ImageUploadErrorCode =
+  | 'WRONG_TYPE'
+  | 'EMPTY_FILE'
+  | 'TOO_LARGE'
+  | 'HEIC_UNSUPPORTED'
+  | 'SVG_UNSUPPORTED'
+  | 'CORRUPT_IMAGE'
+  | 'READ_FAILED'
+  | 'CANVAS_UNAVAILABLE';
+
+export const MAX_IMAGE_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp|bmp|gif|avif)$/i;
+const HEIC_EXT = /\.(heic|heif)$/i;
+const SVG_EXT = /\.svgz?$/i;
+
+export class ImageUploadError extends Error {
+  code: ImageUploadErrorCode;
+  constructor(code: ImageUploadErrorCode, message: string) {
+    super(message);
+    this.code = code;
+    this.name = 'ImageUploadError';
+  }
+}
+
+/**
+ * Pure, unit-testable validation for uploaded label image files.
+ */
+export function validateImageUploadFile(file: {
+  name?: string;
+  type?: string;
+  size: number;
+}): { ok: true } | { ok: false; code: ImageUploadErrorCode } {
+  const name = (file.name || '').trim().toLowerCase();
+  const type = (file.type || '').trim().toLowerCase();
+
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return { ok: false, code: 'EMPTY_FILE' };
+  }
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+    return { ok: false, code: 'TOO_LARGE' };
+  }
+  if (type === 'image/heic' || type === 'image/heif' || HEIC_EXT.test(name)) {
+    return { ok: false, code: 'HEIC_UNSUPPORTED' };
+  }
+  if (type === 'image/svg+xml' || SVG_EXT.test(name)) {
+    return { ok: false, code: 'SVG_UNSUPPORTED' };
+  }
+  if (type && !type.startsWith('image/')) {
+    return { ok: false, code: 'WRONG_TYPE' };
+  }
+  if (!type && !ALLOWED_IMAGE_EXT.test(name)) {
+    return { ok: false, code: 'WRONG_TYPE' };
+  }
+  return { ok: true };
+}
+
+export function getImageErrorTranslationKey(code: ImageUploadErrorCode): string {
+  switch (code) {
+    case 'WRONG_TYPE':
+      return 'qaErrors.uploadWrongType';
+    case 'EMPTY_FILE':
+      return 'qaErrors.uploadEmpty';
+    case 'TOO_LARGE':
+      return 'qaErrors.uploadTooLarge';
+    case 'HEIC_UNSUPPORTED':
+      return 'qaErrors.uploadHeic';
+    case 'SVG_UNSUPPORTED':
+      return 'qaErrors.uploadSvg';
+    case 'CORRUPT_IMAGE':
+      return 'qaErrors.uploadCorrupt';
+    case 'READ_FAILED':
+    case 'CANVAS_UNAVAILABLE':
+    default:
+      return 'qaErrors.uploadReadFailed';
+  }
+}
+
 export async function compressImageToJpeg(
   source: File | string,
   maxDimension = 1280,
   quality = 0.8
 ): Promise<CompressedImageResult> {
+  if (typeof source !== 'string') {
+    const check = validateImageUploadFile(source);
+    if (!check.ok) {
+      throw new ImageUploadError(check.code, `Unsupported image file (${check.code})`);
+    }
+  } else if (!source.trim()) {
+    throw new ImageUploadError('EMPTY_FILE', 'Image data is empty');
+  }
+
   const dataUrl =
     typeof source === 'string'
       ? source
       : await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.onerror = () => reject(new Error('Failed to read image file'));
+          reader.onload = () => {
+            const val = String(reader.result || '');
+            if (!val) {
+              reject(new ImageUploadError('READ_FAILED', 'Failed to read image file'));
+            } else {
+              resolve(val);
+            }
+          };
+          reader.onerror = () =>
+            reject(new ImageUploadError('READ_FAILED', 'Failed to read image file'));
           reader.readAsDataURL(source);
         });
 
@@ -26,8 +121,14 @@ export async function compressImageToJpeg(
 
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Invalid image format'));
+    el.onload = () => {
+      if ((el.naturalWidth || el.width) <= 0 || (el.naturalHeight || el.height) <= 0) {
+        reject(new ImageUploadError('CORRUPT_IMAGE', 'Invalid image dimensions'));
+        return;
+      }
+      resolve(el);
+    };
+    el.onerror = () => reject(new ImageUploadError('CORRUPT_IMAGE', 'Invalid image format'));
     el.src = dataUrl;
   });
 
@@ -40,8 +141,11 @@ export async function compressImageToJpeg(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    throw new Error('Canvas 2D context unavailable');
+    throw new ImageUploadError('CANVAS_UNAVAILABLE', 'Canvas 2D context unavailable');
   }
+  // Fill white before drawing so transparent PNG/WebP label images never turn solid black in JPEG.
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
 
   const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
@@ -104,6 +208,8 @@ export async function loadImageDataUrlForExport(
           finish(null);
           return;
         }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, targetW, targetH);
         ctx.drawImage(img, 0, 0, targetW, targetH);
         finish(canvas.toDataURL('image/jpeg', 0.84));
       } catch {

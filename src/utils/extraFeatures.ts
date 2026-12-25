@@ -70,15 +70,22 @@ export function applyMemberToProfile(
   profile: UserProfilePreferences,
   member: FamilyMemberProfile
 ): UserProfilePreferences {
+  const normalizedMember: FamilyMemberProfile = {
+    ...member,
+    skinType: member.skinType ?? profile.skinType ?? 'normal',
+    cosmeticAllergies: member.cosmeticAllergies ? [...member.cosmeticAllergies] : [...(profile.cosmeticAllergies || [])],
+  };
   const members = ensureFamilyMembers(profile).map((m) =>
-    m.id === member.id ? member : m
+    m.id === normalizedMember.id ? normalizedMember : m
   );
   return {
     ...profile,
-    activeMemberId: member.id,
-    allergies: [...member.allergies],
-    diets: [...member.diets],
-    healthGoal: member.healthGoal,
+    activeMemberId: normalizedMember.id,
+    allergies: [...normalizedMember.allergies],
+    diets: [...normalizedMember.diets],
+    healthGoal: normalizedMember.healthGoal,
+    skinType: normalizedMember.skinType,
+    cosmeticAllergies: [...(normalizedMember.cosmeticAllergies || [])],
     familyMembers: members,
     updatedAt: new Date().toISOString(),
   };

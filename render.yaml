@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: labelsense
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm run build
+    startCommand: node --no-warnings=ExperimentalWarning server.ts
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SQLITE_DB_PATH
+        value: /data/labelsense.sqlite
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_SETUP_CODE
+        sync: false
+      - key: APP_URL
+        sync: false
+    disk:
+      name: labelsense-data
+      mountPath: /data
+      sizeGB: 1

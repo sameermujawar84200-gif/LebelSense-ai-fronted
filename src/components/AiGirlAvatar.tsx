@@ -69,7 +69,7 @@ export function AiGirlAvatar({ isSpeaking, isPaused = false, size = 'md' }: AiGi
       className="flex flex-col items-center gap-2"
     >
       <div
-        className={`relative flex ${dimClass} items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-100 via-teal-50 to-white p-1 shadow-sm ring-1 transition-all duration-300 dark:from-emerald-950/80 dark:via-[#111A15] dark:to-[#0B130F] ${
+        className={`relative flex ${dimClass} items-center justify-center rounded-2xl bg-gradient-to-br from-[#FCEEE3] via-[#FFF6EE] to-white p-1 shadow-sm ring-1 transition-all duration-300 dark:from-[#3A241C] dark:via-[#261D18] dark:to-card ${
           active
             ? 'ring-2 ring-[#10B981] shadow-[0_0_20px_rgba(16,185,129,0.28)]'
             : 'ring-emerald-200/80 dark:ring-emerald-900/60'
@@ -78,7 +78,7 @@ export function AiGirlAvatar({ isSpeaking, isPaused = false, size = 'md' }: AiGi
         {active && (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-1 rounded-2xl border border-emerald-400/50 motion-safe:animate-pulse"
+            className="pointer-events-none absolute -inset-1 rounded-2xl border border-[#E07A5F]/60 motion-safe:animate-pulse"
           />
         )}
 
@@ -141,7 +141,7 @@ export function AiGirlAvatar({ isSpeaking, isPaused = false, size = 'md' }: AiGi
           <path
             d="M28 50 Q31 59 42 60"
             fill="none"
-            stroke="#047857"
+            stroke="#E07A5F"
             strokeWidth="1.6"
             strokeLinecap="round"
           />

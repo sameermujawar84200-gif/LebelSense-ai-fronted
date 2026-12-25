@@ -24,12 +24,39 @@ export interface ProductPdfOptions {
   comparedProducts?: ProductAnalysis[];
 }
 
-export async function downloadProductPdfReport(
+export interface PdfExportResult {
+  containsNonLatinText: boolean;
+}
+
+export function safePdfText(value: unknown, fallback = ''): string {
+  if (value === null || value === undefined) return fallback;
+  return String(value);
+}
+
+/**
+ * Standard built-in PDF Helvetica font cannot render Devanagari (Hindi/Marathi) glyphs.
+ */
+export function hasNonLatinScript(text: unknown): boolean {
+  if (!text) return false;
+  return /[\u0900-\u097F]/.test(String(text));
+}
+
+async function buildProductPdfDoc(
   product: ProductAnalysis,
   scoreResult: ExplainableScoreResult,
   alerts: AllergenAlertItem[],
   options: ProductPdfOptions = {}
-): Promise<void> {
+): Promise<{ doc: jsPDF; filename: string; containsNonLatinText: boolean }> {
+  const sampleText = [
+    product.name,
+    product.brand,
+    product.summary,
+    product.rawIngredientsText,
+    ...(product.ingredients || []).slice(0, 12).map((i) => `${i.name} ${i.explanation || ''}`),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const containsNonLatinText = hasNonLatinScript(sampleText);
   const imageDataUrl = await loadImageDataUrlForExport(product.imageUrl, 360, 4500);
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -44,17 +71,28 @@ export async function downloadProductPdfReport(
     }
   };
 
-  // Top Header Strip
-  doc.setFillColor(4, 120, 87);
+  const activeCategory = product.productCategory ?? 'food';
+  const isFood = activeCategory === 'food';
+  const headerTitle =
+    activeCategory === 'cosmetics'
+      ? 'LabelSense — Cosmetic INCI & Safety Report'
+      : activeCategory === 'supplements'
+        ? 'LabelSense — Supplement Ingredient Report'
+        : 'LabelSense — Food Ingredient & FSSAI Report';
+
+  // Top Header Strip (Deep Forest Teal brand accent)
+  doc.setFillColor(31, 110, 104);
   doc.rect(0, 0, pageWidth, 24, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
-  doc.text('LabelSense — Food Ingredient & FSSAI Report', margin, 11);
+  doc.text(headerTitle, margin, 11);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.text(
-    `Generated: ${new Date().toLocaleDateString()} | FSSAI Lic: ${product.fssaiLicense || 'Not verified'} | Goal: ${scoreResult.goal} | Confidence: ${scoreResult.adjustedConfidence}`,
+    isFood
+      ? `Generated: ${new Date().toLocaleDateString()} | FSSAI Lic: ${safePdfText(product.fssaiLicense, 'Not listed')} | Goal: ${scoreResult.goal} | Confidence: ${scoreResult.adjustedConfidence}`
+      : `Generated: ${new Date().toLocaleDateString()} | Category: ${activeCategory.toUpperCase()} | Confidence: ${scoreResult.adjustedConfidence}`,
     margin,
     18
   );
@@ -65,38 +103,38 @@ export async function downloadProductPdfReport(
   const titleWidth = maxWidth - imgSize - 39;
 
   // Product Thumbnail Card
-  doc.setFillColor(241, 248, 244);
-  doc.setDrawColor(203, 213, 225);
+  doc.setFillColor(249, 247, 245);
+  doc.setDrawColor(229, 217, 204);
   doc.roundedRect(margin, y - 2, imgSize, imgSize, 2, 2, 'FD');
   if (imageDataUrl) {
     try {
       doc.addImage(imageDataUrl, 'JPEG', margin + 0.5, y - 1.5, imgSize - 1, imgSize - 1);
     } catch {
-      doc.setTextColor(4, 120, 87);
+      doc.setTextColor(31, 110, 104);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.text('PRODUCT', margin + imgSize / 2, y + imgSize / 2 - 1, { align: 'center' });
     }
   } else {
-    doc.setTextColor(4, 120, 87);
+    doc.setTextColor(31, 110, 104);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.text('NO PHOTO', margin + imgSize / 2, y + imgSize / 2 - 1, { align: 'center' });
   }
 
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(43, 38, 35);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
-  const titleLines = doc.splitTextToSize(product.name, titleWidth);
+  const titleLines = doc.splitTextToSize(safePdfText(product.name, 'Product Report'), titleWidth);
   doc.text(titleLines, textX, y + 3);
 
   // Score Box on top right
   const scoreColor: [number, number, number] =
     scoreResult.score >= 75
-      ? [4, 120, 87]
+      ? [19, 115, 51]
       : scoreResult.score >= 50
-        ? [180, 83, 9]
-        : [185, 28, 28];
+        ? [176, 96, 0]
+        : [197, 34, 31];
   doc.setDrawColor(...scoreColor);
   doc.setLineWidth(0.7);
   doc.roundedRect(pageWidth - margin - 32, y - 2, 32, 19, 2, 2);
@@ -108,12 +146,12 @@ export async function downloadProductPdfReport(
   doc.text('ESTIMATE SCORE', pageWidth - margin - 16, y + 13, { align: 'center' });
 
   const metaY = y + Math.max(10, titleLines.length * 6.5) + 2;
-  doc.setTextColor(71, 85, 105);
+  doc.setTextColor(92, 83, 78);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   const qtyText = product.quantity ? `  |  Net: ${product.quantity}` : '';
   const metaLines = doc.splitTextToSize(
-    `${product.brand}  |  ${product.category}${qtyText}  |  Serving: ${product.servingSize}`,
+    `${safePdfText(product.brand, 'Unknown brand')}  |  ${safePdfText(product.category, activeCategory)}${qtyText}  |  Serving: ${safePdfText(product.servingSize, 'Standard')}`,
     maxWidth - imgSize - 6
   );
   doc.text(metaLines, textX, metaY);
@@ -134,48 +172,53 @@ export async function downloadProductPdfReport(
     }
     y += 1.5;
   } else {
-    const emptyDateLines = doc.splitTextToSize(dateInfo.emptyHint, maxWidth);
+    const emptyDateLines = doc.splitTextToSize(safePdfText(dateInfo.emptyHint), maxWidth);
     doc.text(emptyDateLines, margin, y);
     y += emptyDateLines.length * 4.5 + 1.5;
   }
 
   doc.setTextColor(30, 41, 59);
   doc.setFontSize(9.5);
-  const summaryLines = doc.splitTextToSize(product.summary, maxWidth);
+  const summaryLines = doc.splitTextToSize(safePdfText(product.summary), maxWidth);
   doc.text(summaryLines, margin, y);
   y += summaryLines.length * 4.8 + 4;
 
-  // 1. Verification Status (Indian Food & Open Food Facts Cross-Check)
-  const verification = product.offVerification || verifyOpenFoodFactsData(product);
-  ensureSpace(26);
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(margin, y, maxWidth, 10 + verification.checks.length * 4.8, 2, 2, 'FD');
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text(
-    `Verification Status: ${verification.overallStatus} (${verification.isIndianProduct ? 'Indian Market Product' : 'Market Origin Unconfirmed'})`,
-    margin + 3,
-    y + 5.5
-  );
-  doc.setFontSize(8);
-  let vy = y + 10;
-  for (const check of verification.checks) {
+  // 1. Verification Status (Food only — Indian Food & Open Food Facts Cross-Check)
+  const verification = isFood
+    ? product.offVerification || verifyOpenFoodFactsData(product)
+    : null;
+  if (verification) {
+    ensureSpace(26);
+    doc.setFillColor(249, 247, 245);
+    doc.setDrawColor(229, 217, 204);
+    doc.roundedRect(margin, y, maxWidth, 10 + verification.checks.length * 4.8, 2, 2, 'FD');
+    doc.setTextColor(43, 38, 35);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(
-      check.status === 'Verified' ? 4 : 146,
-      check.status === 'Verified' ? 120 : 64,
-      check.status === 'Verified' ? 87 : 14
+    doc.setFontSize(9.5);
+    doc.text(
+      `Verification Status: ${verification.overallStatus} (${verification.isIndianProduct ? 'Indian Market Product' : 'Market Origin Unconfirmed'})`,
+      margin + 3,
+      y + 5.5
     );
-    doc.text(`[${check.status}]`, margin + 3, vy);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(51, 65, 85);
-    const line = `${check.label}: ${check.detail}`;
-    doc.text(doc.splitTextToSize(line, maxWidth - 28)[0], margin + 24, vy);
-    vy += 4.6;
+    doc.setFontSize(8);
+    let vy = y + 10;
+    for (const check of verification.checks) {
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(
+        check.status === 'Verified' ? 19 : 176,
+        check.status === 'Verified' ? 115 : 96,
+        check.status === 'Verified' ? 51 : 0
+      );
+      doc.text(`[${check.status}]`, margin + 3, vy);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(60, 64, 67);
+      const line = `${safePdfText(check.label)}: ${safePdfText(check.detail)}`;
+      const firstLine = doc.splitTextToSize(line, maxWidth - 28)[0] || '';
+      doc.text(firstLine, margin + 24, vy);
+      vy += 4.6;
+    }
+    y += 14 + verification.checks.length * 4.8;
   }
-  y += 14 + verification.checks.length * 4.8;
 
   // 2. Detected Allergens Section (separate from health score)
   const allergenStatus = product.allergenVerification || evaluateAllergenStatus(product);
@@ -276,55 +319,115 @@ export async function downloadProductPdfReport(
 
   y += 5;
 
-  // 4. Nutrition Table (Per 100 g + Per Serving)
-  const normalized = normalizeNutritionMetrics(product.nutrition, {
-    servingSize: product.servingSize,
-    basis: product.nutritionBasis,
-    analysisSource: product.analysisSource,
-  });
+  // 4. Category-Specific Panel (Nutrition Table for Food, Flags for Cosmetics, Per-Serving Facts for Supplements)
+  if (activeCategory === 'cosmetics' && product.cosmeticFlags) {
+    const cf = product.cosmeticFlags;
+    ensureSpace(34);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('Cosmetic Safety Flags & Skin-Type Check', margin, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    const lines = [
+      `Parabens: ${cf.hasParabens ? cf.parabens.join(', ') : 'None detected'}`,
+      `Sulfates: ${cf.hasSulfates ? cf.sulfates.join(', ') : 'None detected'}`,
+      `Fragrance / Parfum: ${cf.hasFragrance ? cf.fragranceTerms.join(', ') : 'None detected'}`,
+      `Common Allergens: ${cf.commonAllergens.length ? cf.commonAllergens.join(', ') : 'None detected'}`,
+      `Skin-Type Cautions: ${cf.skinTypeWarnings.length ? cf.skinTypeWarnings.map((w) => `${w.ingredient} (${w.skinType})`).join(', ') : 'None flagged'}`,
+      `Personal Sensitivity Conflicts: ${cf.allergyConflicts.length ? cf.allergyConflicts.map((c) => `${c.allergy}: ${c.matchedIngredients.join(', ')}`).join('; ') : 'None'}`,
+    ];
+    for (const ln of lines) {
+      const wrapped = doc.splitTextToSize(`- ${ln}`, maxWidth - 4);
+      ensureSpace(wrapped.length * 4 + 1);
+      doc.text(wrapped, margin + 2, y);
+      y += wrapped.length * 4.2 + 0.8;
+    }
+    y += 3;
+  } else if (activeCategory === 'supplements' && product.supplementFacts) {
+    const sf = product.supplementFacts;
+    ensureSpace(36);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('Per-Serving Supplement Facts (Informational Only)', margin, y);
+    y += 5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    const fmt = (v: number | null | undefined, unit: string) =>
+      v === null || v === undefined ? 'Not available on the pack' : `${v} ${unit}`;
+    const lines = [
+      `Serving Size: ${sf.servingSize || 'Not available on the pack'}`,
+      `Caffeine: ${fmt(sf.caffeineMgPerServing, 'mg')}`,
+      `Added Sugar: ${fmt(sf.addedSugarGPerServing, 'g')}`,
+      `Total Sugar: ${fmt(sf.totalSugarGPerServing, 'g')}`,
+      `Sweeteners Detected: ${sf.sweetenersDetected.length ? sf.sweetenersDetected.join(', ') : 'None detected'}`,
+      `Artificial Sweeteners: ${sf.artificialSweeteners.length ? sf.artificialSweeteners.join(', ') : 'None detected'}`,
+      `Plant / Polyol Sweeteners: ${sf.naturalSweeteners.length ? sf.naturalSweeteners.join(', ') : 'None detected'}`,
+      `Protein: ${fmt(sf.proteinGPerServing, 'g')} | Calories: ${fmt(sf.caloriesPerServing, 'kcal')} | Sodium: ${fmt(sf.sodiumMgPerServing, 'mg')}`,
+    ];
+    for (const ln of lines) {
+      const wrapped = doc.splitTextToSize(`- ${ln}`, maxWidth - 4);
+      ensureSpace(wrapped.length * 4 + 1);
+      doc.text(wrapped, margin + 2, y);
+      y += wrapped.length * 4.2 + 0.8;
+    }
+    y += 2;
+    doc.setTextColor(146, 64, 14);
+    const sDisc = doc.splitTextToSize(`Notice: ${sf.disclaimer}`, maxWidth - 4);
+    doc.text(sDisc, margin + 2, y);
+    y += sDisc.length * 4 + 3;
+  } else {
+    const normalized = normalizeNutritionMetrics(product.nutrition, {
+      servingSize: product.servingSize,
+      basis: product.nutritionBasis,
+      analysisSource: product.analysisSource,
+    });
 
-  ensureSpace(26);
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.text(`Nutrition Table (Normalized per 100 ${normalized.servingUnit} & per Serving)`, margin, y);
-  y += 5;
+    ensureSpace(26);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(`Nutrition Table (Normalized per 100 ${normalized.servingUnit} & per Serving)`, margin, y);
+    y += 5;
 
-  doc.setFillColor(241, 245, 249);
-  doc.rect(margin, y, maxWidth, 7, 'F');
-  doc.setFontSize(8.2);
-  doc.text('Nutrient', margin + 2, y + 4.8);
-  doc.text(`Per 100 ${normalized.servingUnit}`, margin + 52, y + 4.8);
-  doc.text('Per Serving', margin + 98, y + 4.8);
-  doc.text('% Daily', margin + 142, y + 4.8);
-  doc.text('Status', margin + 162, y + 4.8);
-  y += 8;
+    doc.setFillColor(241, 245, 249);
+    doc.rect(margin, y, maxWidth, 7, 'F');
+    doc.setFontSize(8.2);
+    doc.text('Nutrient', margin + 2, y + 4.8);
+    doc.text(`Per 100 ${normalized.servingUnit}`, margin + 52, y + 4.8);
+    doc.text('Per Serving', margin + 98, y + 4.8);
+    doc.text('% Daily', margin + 142, y + 4.8);
+    doc.text('Status', margin + 162, y + 4.8);
+    y += 8;
 
-  doc.setFont('helvetica', 'normal');
-  for (const m of normalized.metrics) {
-    ensureSpace(7);
-    const pct =
-      m.missingOnPack || m.perServingValue === null || m.perServingValue === undefined || m.dailyLimit <= 0
-        ? '—'
-        : `${Math.round((m.perServingValue / m.dailyLimit) * 100)}%`;
-    doc.setFontSize(8);
-    doc.setTextColor(30, 41, 59);
-    doc.text(m.label, margin + 2, y + 4);
-    doc.text(
-      formatNutrientDisplay(m.per100gValue, m.unit, m.missingOnPack),
-      margin + 52,
-      y + 4
-    );
-    doc.text(
-      formatNutrientDisplay(m.perServingValue, m.unit, m.missingOnPack),
-      margin + 98,
-      y + 4
-    );
-    doc.text(pct, margin + 142, y + 4);
-    doc.text(m.missingOnPack ? 'MISSING' : m.status.toUpperCase(), margin + 162, y + 4);
-    doc.setDrawColor(226, 232, 240);
-    doc.line(margin, y + 5.5, pageWidth - margin, y + 5.5);
-    y += 6.5;
+    doc.setFont('helvetica', 'normal');
+    for (const m of normalized.metrics) {
+      ensureSpace(7);
+      const pct =
+        m.missingOnPack || m.perServingValue === null || m.perServingValue === undefined || m.dailyLimit <= 0
+          ? '—'
+          : `${Math.round((m.perServingValue / m.dailyLimit) * 100)}%`;
+      doc.setFontSize(8);
+      doc.setTextColor(30, 41, 59);
+      doc.text(m.label, margin + 2, y + 4);
+      doc.text(
+        formatNutrientDisplay(m.per100gValue, m.unit, m.missingOnPack),
+        margin + 52,
+        y + 4
+      );
+      doc.text(
+        formatNutrientDisplay(m.perServingValue, m.unit, m.missingOnPack),
+        margin + 98,
+        y + 4
+      );
+      doc.text(pct, margin + 142, y + 4);
+      doc.text(m.missingOnPack ? 'MISSING' : m.status.toUpperCase(), margin + 162, y + 4);
+      doc.setDrawColor(226, 232, 240);
+      doc.line(margin, y + 5.5, pageWidth - margin, y + 5.5);
+      y += 6.5;
+    }
   }
 
   // 5. Full Ingredient List text
@@ -362,7 +465,9 @@ export async function downloadProductPdfReport(
   y += 9;
 
   for (const ing of product.ingredients) {
-    const nameStr = ing.insNumber ? `${ing.name} (${ing.insNumber})` : ing.name;
+    const nameStr = ing.insNumber
+      ? `${safePdfText(ing.name)} (${ing.insNumber})`
+      : safePdfText(ing.name);
     const nameLines = doc.splitTextToSize(nameStr, 56);
     const sourceMeta = [
       ing.sourceReference || ing.sourceTag ? `Source: ${ing.sourceReference || ing.sourceTag}` : '',
@@ -374,8 +479,8 @@ export async function downloadProductPdfReport(
       .filter(Boolean)
       .join(' | ');
     const fullNote = sourceMeta
-      ? `${ing.explanation || ing.role} [${sourceMeta}]`
-      : ing.explanation || ing.role;
+      ? `${safePdfText(ing.explanation || ing.role)} [${sourceMeta}]`
+      : safePdfText(ing.explanation || ing.role);
     const noteLines = doc.splitTextToSize(fullNote, maxWidth - 88);
     const rowHeight = Math.max(nameLines.length, noteLines.length) * 4.1 + 3;
     ensureSpace(rowHeight + 2);
@@ -395,7 +500,7 @@ export async function downloadProductPdfReport(
             : [185, 28, 28];
     doc.setTextColor(...badgeColor);
     doc.text(
-      ing.safetyLevel === 'unverified' ? 'UNVERIFIED' : ing.safetyLevel.toUpperCase(),
+      ing.safetyLevel === 'unverified' ? 'UNCERTAIN' : ing.safetyLevel.toUpperCase(),
       margin + 62,
       y + 3
     );
@@ -417,12 +522,12 @@ export async function downloadProductPdfReport(
     doc.setTextColor(71, 85, 105);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
-    doc.text('Ingredients That Need Further Checking (Unverified)', margin, y);
+    doc.text('Uncertain Ingredients (Needs Checking — Not Classified as Dangerous)', margin, y);
     y += 5;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     for (const u of uncertain) {
-      const reason = u.unverifiedReason || 'No confident match found in local FSSAI database.';
+      const reason = u.unverifiedReason || 'No confident match found in local database.';
       const uLines = doc.splitTextToSize(`- ${u.name}: ${reason}`, maxWidth - 4);
       ensureSpace(uLines.length * 4 + 1);
       doc.text(uLines, margin + 2, y);
@@ -464,13 +569,26 @@ export async function downloadProductPdfReport(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(71, 85, 105);
-  const refs = [
-    '- Local FSSAI Additive Index (202 curated entries with INS codes, safety ratings, and review dates).',
-    '- WHO / EFSA international additive safety evaluations cited per ingredient where applicable.',
-    verification.usedOpenFoodFacts
-      ? '- Open Food Facts (world.openfoodfacts.org) — crowd-sourced product data; cross-check against pack.'
-      : '- Label photo / manual text extracted via LabelSense OCR pipeline.',
-  ];
+  const refs =
+    activeCategory === 'cosmetics'
+      ? [
+          '- Local Cosmetic INCI Database (curated EU SCCS / CIR / EU Annex III fragrance allergen entries).',
+          '- Skin-type and cosmetic sensitivity flags generated from your saved profile.',
+          '- Label photo / manual text extracted via LabelSense OCR pipeline.',
+        ]
+      : activeCategory === 'supplements'
+        ? [
+            '- Local Supplement Ingredient Index (FSSAI / EFSA / WHO Non-Sugar Sweetener references).',
+            '- Per-serving caffeine, added sugar, and sweetener facts parsed directly from label/text.',
+            '- Label photo / manual text extracted via LabelSense OCR pipeline.',
+          ]
+        : [
+            '- Local FSSAI Additive Index (202 curated entries with INS codes, safety ratings, and review dates).',
+            '- WHO / EFSA international additive safety evaluations cited per ingredient where applicable.',
+            verification?.usedOpenFoodFacts
+              ? '- Open Food Facts (world.openfoodfacts.org) — crowd-sourced product data; cross-check against pack.'
+              : '- Label photo / manual text extracted via LabelSense OCR pipeline.',
+          ];
   for (const ref of refs) {
     const rLines = doc.splitTextToSize(ref, maxWidth);
     ensureSpace(rLines.length * 3.8 + 1);
@@ -486,22 +604,68 @@ export async function downloadProductPdfReport(
   y += 4;
   doc.setFontSize(7.8);
   doc.setTextColor(100, 116, 139);
-  const disclaimer = `${SCORE_ESTIMATE_DISCLAIMER} Always inspect physical packaging for severe allergies, verify FSSAI licence status on FoSCoS if unsure, and consult a healthcare professional for medical nutrition advice.`;
+  const disclaimer =
+    activeCategory === 'supplements'
+      ? `${scoreResult.disclaimerNote || 'Informational label reading only — no medical claims or dosage advice.'} Always inspect the physical pack and consult a qualified professional before starting any supplement.`
+      : activeCategory === 'cosmetics'
+        ? `${scoreResult.disclaimerNote || 'Informational cosmetic summary only — not dermatological advice.'} Patch-test new products if you have sensitive skin.`
+        : `${SCORE_ESTIMATE_DISCLAIMER} Always inspect physical packaging for severe allergies, verify FSSAI licence status on FoSCoS if unsure, and consult a healthcare professional for medical nutrition advice.`;
   doc.text(doc.splitTextToSize(disclaimer, maxWidth), margin, y);
 
-  const safeSlug = product.name
+  const safeSlug = safePdfText(product.name, 'labelsense')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
-  doc.save(`${safeSlug || 'labelsense'}-report.pdf`);
+  const filename = `${safeSlug || 'labelsense'}-report.pdf`;
+  return { doc, filename, containsNonLatinText };
+}
+
+export async function buildProductPdfFile(
+  product: ProductAnalysis,
+  scoreResult: ExplainableScoreResult,
+  alerts: AllergenAlertItem[],
+  options: ProductPdfOptions = {}
+): Promise<{ blob: Blob; filename: string; file: File; containsNonLatinText: boolean }> {
+  const { doc, filename, containsNonLatinText } = await buildProductPdfDoc(
+    product,
+    scoreResult,
+    alerts,
+    options
+  );
+  const blob = doc.output('blob');
+  const file = new File([blob], filename, { type: 'application/pdf' });
+  return { blob, filename, file, containsNonLatinText };
+}
+
+export async function downloadProductPdfReport(
+  product: ProductAnalysis,
+  scoreResult: ExplainableScoreResult,
+  alerts: AllergenAlertItem[],
+  options: ProductPdfOptions = {}
+): Promise<PdfExportResult> {
+  const { doc, filename, containsNonLatinText } = await buildProductPdfDoc(
+    product,
+    scoreResult,
+    alerts,
+    options
+  );
+  doc.save(filename);
+  return { containsNonLatinText };
 }
 
 export async function downloadComparisonPdfReport(
   products: ProductAnalysis[],
   comparison: MultiComparisonResult,
   profile?: UserProfilePreferences
-): Promise<void> {
-  if (products.length < 2) return;
+): Promise<PdfExportResult> {
+  if (products.length < 2) return { containsNonLatinText: false };
+  const containsNonLatinText = hasNonLatinScript(
+    [
+      comparison.recommendationReason,
+      ...products.map((p) => `${p.name} ${p.brand}`),
+      ...comparison.differenceBullets,
+    ].join(' ')
+  );
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 14;
@@ -515,19 +679,27 @@ export async function downloadComparisonPdfReport(
     }
   };
 
-  doc.setFillColor(4, 120, 87);
+  const activeCategory = products[0]?.productCategory ?? 'food';
+  const categoryHeading =
+    activeCategory === 'cosmetics'
+      ? 'Cosmetics'
+      : activeCategory === 'supplements'
+        ? 'Supplements'
+        : 'Food';
+
+  doc.setFillColor(31, 110, 104);
   doc.rect(0, 0, pageWidth, 22, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text('LabelSense — Side-by-Side Comparison Report', margin, 10.5);
+  doc.text(`LabelSense — ${categoryHeading} Comparison Report`, margin, 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(
-    `Generated: ${new Date().toLocaleDateString()} | Goal: ${profile?.healthGoal || 'balanced'} | Allergies: ${profile?.allergies?.join(', ') || 'None'}`,
-    margin,
-    17
-  );
+  const profileSummary =
+    activeCategory === 'cosmetics'
+      ? `Skin type: ${profile?.skinType || 'normal'} | Sensitivities: ${profile?.cosmeticAllergies?.join(', ') || 'None'}`
+      : `Goal: ${profile?.healthGoal || 'balanced'} | Allergies: ${profile?.allergies?.join(', ') || 'None'}`;
+  doc.text(`Generated: ${new Date().toLocaleDateString()} | ${profileSummary}`, margin, 17);
 
   y = 30;
   doc.setTextColor(15, 23, 42);
@@ -542,50 +714,143 @@ export async function downloadComparisonPdfReport(
   doc.text(recLines, margin, y);
   y += recLines.length * 4.6 + 4;
 
-  // Per-100 g Comparison Table
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Per-100 g Nutrition Comparison', margin, y);
-  y += 5;
-
-  const colW = (maxWidth - 36) / products.length;
-  doc.setFillColor(241, 245, 249);
-  doc.rect(margin, y, maxWidth, 8, 'F');
-  doc.setFontSize(8);
-  doc.text('Metric (per 100g)', margin + 2, y + 5);
-  products.forEach((p, idx) => {
-    doc.text(p.name.slice(0, 18), margin + 36 + idx * colW + 1, y + 5);
-  });
-  y += 9;
-
-  doc.setFont('helvetica', 'normal');
-  const labelMap: Record<string, { label: string; unit: string }> = {
-    energy: { label: 'Energy', unit: 'kcal' },
-    sugar: { label: 'Sugar', unit: 'g' },
-    sodium: { label: 'Sodium', unit: 'mg' },
-    saturatedFat: { label: 'Sat. Fat', unit: 'g' },
-    fat: { label: 'Total Fat', unit: 'g' },
-    protein: { label: 'Protein', unit: 'g' },
-    carbs: { label: 'Carbs', unit: 'g' },
-    fiber: { label: 'Fibre', unit: 'g' },
-  };
-  for (const key of CORE_NUTRITION_KEYS) {
-    ensureSpace(7);
-    const meta = labelMap[key];
-    doc.setTextColor(30, 41, 59);
-    doc.text(meta.label, margin + 2, y + 4);
+  // Category-specific Comparison Table
+  const colW = (maxWidth - 40) / products.length;
+  const drawHeader = (title: string, colTitle: string) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(15, 23, 42);
+    doc.text(title, margin, y);
+    y += 5;
+    doc.setFillColor(241, 245, 249);
+    doc.rect(margin, y, maxWidth, 8, 'F');
+    doc.setFontSize(8);
+    doc.text(colTitle, margin + 2, y + 5);
     products.forEach((p, idx) => {
-      const val = comparison.per100gByProduct[p.id]?.[key];
-      doc.text(
-        val === null || val === undefined ? NOT_AVAILABLE_LABEL.slice(0, 16) : `${val} ${meta.unit}`,
-        margin + 36 + idx * colW + 1,
-        y + 4
-      );
+      doc.text(p.name.slice(0, 18), margin + 40 + idx * colW + 1, y + 5);
     });
-    doc.setDrawColor(226, 232, 240);
-    doc.line(margin, y + 5.5, pageWidth - margin, y + 5.5);
-    y += 6.5;
+    y += 9;
+    doc.setFont('helvetica', 'normal');
+  };
+
+  if (activeCategory === 'cosmetics') {
+    drawHeader('Cosmetic Safety Flags Comparison', 'Flag / Check');
+    const cosRows: Array<{ label: string; get: (p: ProductAnalysis) => string }> = [
+      { label: 'Score', get: (p) => `${comparison.goalScores[p.id] ?? p.healthScore}/100` },
+      {
+        label: 'Parabens',
+        get: (p) => (p.cosmeticFlags?.hasParabens ? p.cosmeticFlags.parabens.join(', ') : 'None'),
+      },
+      {
+        label: 'Sulfates',
+        get: (p) => (p.cosmeticFlags?.hasSulfates ? p.cosmeticFlags.sulfates.join(', ') : 'None'),
+      },
+      {
+        label: 'Fragrance / Parfum',
+        get: (p) => (p.cosmeticFlags?.hasFragrance ? p.cosmeticFlags.fragranceTerms.join(', ') : 'None'),
+      },
+      {
+        label: 'Common Allergens',
+        get: (p) =>
+          p.cosmeticFlags?.commonAllergens?.length
+            ? p.cosmeticFlags.commonAllergens.join(', ')
+            : 'None',
+      },
+      {
+        label: 'Skin-type cautions',
+        get: (p) => `${p.cosmeticFlags?.skinTypeWarnings?.length ?? 0}`,
+      },
+    ];
+    for (const row of cosRows) {
+      ensureSpace(8);
+      doc.setTextColor(30, 41, 59);
+      doc.text(row.label, margin + 2, y + 4);
+      products.forEach((p, idx) => {
+        doc.text(row.get(p).slice(0, 22), margin + 40 + idx * colW + 1, y + 4);
+      });
+      doc.setDrawColor(226, 232, 240);
+      doc.line(margin, y + 5.5, pageWidth - margin, y + 5.5);
+      y += 6.5;
+    }
+  } else if (activeCategory === 'supplements') {
+    drawHeader('Per-Serving Supplement Comparison', 'Metric / Serving');
+    const supRows: Array<{ label: string; get: (p: ProductAnalysis) => string }> = [
+      { label: 'Score', get: (p) => `${comparison.goalScores[p.id] ?? p.healthScore}/100` },
+      {
+        label: 'Serving size',
+        get: (p) => p.supplementFacts?.servingSize || p.servingSize || 'Not on pack',
+      },
+      {
+        label: 'Caffeine',
+        get: (p) =>
+          typeof p.supplementFacts?.caffeineMgPerServing === 'number'
+            ? `${p.supplementFacts.caffeineMgPerServing} mg`
+            : 'Not on pack',
+      },
+      {
+        label: 'Added sugar',
+        get: (p) =>
+          typeof p.supplementFacts?.addedSugarGPerServing === 'number'
+            ? `${p.supplementFacts.addedSugarGPerServing} g`
+            : 'Not on pack',
+      },
+      {
+        label: 'Sweeteners',
+        get: (p) =>
+          p.supplementFacts?.sweetenersDetected?.length
+            ? p.supplementFacts.sweetenersDetected.join(', ')
+            : 'None detected',
+      },
+      {
+        label: 'Protein',
+        get: (p) =>
+          typeof p.supplementFacts?.proteinGPerServing === 'number'
+            ? `${p.supplementFacts.proteinGPerServing} g`
+            : 'Not on pack',
+      },
+    ];
+    for (const row of supRows) {
+      ensureSpace(8);
+      doc.setTextColor(30, 41, 59);
+      doc.text(row.label, margin + 2, y + 4);
+      products.forEach((p, idx) => {
+        doc.text(row.get(p).slice(0, 22), margin + 40 + idx * colW + 1, y + 4);
+      });
+      doc.setDrawColor(226, 232, 240);
+      doc.line(margin, y + 5.5, pageWidth - margin, y + 5.5);
+      y += 6.5;
+    }
+  } else {
+    drawHeader('Per-100 g Nutrition Comparison', 'Metric (per 100g)');
+    const labelMap: Record<string, { label: string; unit: string }> = {
+      energy: { label: 'Energy', unit: 'kcal' },
+      sugar: { label: 'Sugar', unit: 'g' },
+      sodium: { label: 'Sodium', unit: 'mg' },
+      saturatedFat: { label: 'Sat. Fat', unit: 'g' },
+      fat: { label: 'Total Fat', unit: 'g' },
+      protein: { label: 'Protein', unit: 'g' },
+      carbs: { label: 'Carbs', unit: 'g' },
+      fiber: { label: 'Fibre', unit: 'g' },
+    };
+    for (const key of CORE_NUTRITION_KEYS) {
+      ensureSpace(7);
+      const meta = labelMap[key];
+      doc.setTextColor(30, 41, 59);
+      doc.text(meta.label, margin + 2, y + 4);
+      products.forEach((p, idx) => {
+        const val = comparison.per100gByProduct[p.id]?.[key];
+        doc.text(
+          val === null || val === undefined
+            ? NOT_AVAILABLE_LABEL.slice(0, 16)
+            : `${val} ${meta.unit}`,
+          margin + 40 + idx * colW + 1,
+          y + 4
+        );
+      });
+      doc.setDrawColor(226, 232, 240);
+      doc.line(margin, y + 5.5, pageWidth - margin, y + 5.5);
+      y += 6.5;
+    }
   }
 
   y += 6;
@@ -608,14 +873,14 @@ export async function downloadComparisonPdfReport(
   ensureSpace(16);
   doc.setFontSize(7.8);
   doc.setTextColor(100, 116, 139);
-  doc.text(
-    doc.splitTextToSize(
-      `${SCORE_ESTIMATE_DISCLAIMER} Sources: local 202-item FSSAI index, WHO/EFSA notes, and product pack/Open Food Facts entries.`,
-      maxWidth
-    ),
-    margin,
-    y
-  );
+  const footerNote =
+    activeCategory === 'supplements'
+      ? 'Informational label reading only — no medical claims or dosage advice. Unmatched ingredients are marked Uncertain, not dangerous.'
+      : activeCategory === 'cosmetics'
+        ? 'Informational cosmetic ingredient summary only — not dermatological advice. Patch-test if sensitive. Unmatched ingredients are marked Uncertain, not dangerous.'
+        : `${SCORE_ESTIMATE_DISCLAIMER} Sources: local 202-item FSSAI index, WHO/EFSA notes, and product pack/Open Food Facts entries.`;
+  doc.text(doc.splitTextToSize(footerNote, maxWidth), margin, y);
 
-  doc.save('labelsense-comparison-report.pdf');
+  doc.save(`labelsense-${activeCategory}-comparison-report.pdf`);
+  return { containsNonLatinText };
 }

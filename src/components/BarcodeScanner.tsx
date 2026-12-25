@@ -33,6 +33,7 @@ export function BarcodeScanner({
   const controlsRef = useRef<IScannerControls | null>(null);
   const [scanning, setScanning] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState('');
 
   const voice = useVoiceInput({
@@ -54,7 +55,11 @@ export function BarcodeScanner({
 
   const stopScanner = useCallback(() => {
     if (controlsRef.current) {
-      controlsRef.current.stop();
+      try {
+        controlsRef.current.stop();
+      } catch {
+        // Ignore already-stopped camera stream
+      }
       controlsRef.current = null;
     }
     setScanning(false);
@@ -70,6 +75,18 @@ export function BarcodeScanner({
     setCameraError(null);
     if (!videoRef.current) return;
 
+    const isLocalhost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    if (typeof window !== 'undefined' && !window.isSecureContext && !isLocalhost) {
+      setCameraError(t('qaErrors.barcodeInsecure'));
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCameraError(t('scan.barcodeCameraUnavailable'));
+      return;
+    }
+
     try {
       const reader = new BrowserMultiFormatReader();
       setScanning(true);
@@ -82,28 +99,45 @@ export function BarcodeScanner({
             if (text) {
               stopScanner();
               setManualCode(text);
+              setInputError(null);
               onBarcodeDetected(text);
             }
           }
         }
       );
       controlsRef.current = controls;
-    } catch {
+    } catch (err) {
       setScanning(false);
-      setCameraError(t('scan.barcodeCameraUnavailable'));
+      const name =
+        err && typeof err === 'object' && 'name' in err
+          ? String((err as { name?: unknown }).name || '')
+          : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        setCameraError(t('systemCheck.cameraDenied'));
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        setCameraError(t('qaErrors.cameraNotFound'));
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        setCameraError(t('qaErrors.cameraInUse'));
+      } else {
+        setCameraError(t('scan.barcodeCameraUnavailable'));
+      }
     }
   };
 
   const handleManualSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const cleaned = manualCode.trim();
-    if (!cleaned) return;
+    const cleaned = manualCode.replace(/\D+/g, '');
+    if (cleaned.length < 8) {
+      setInputError(t('qaErrors.barcodeTooShort'));
+      return;
+    }
+    setInputError(null);
     onBarcodeDetected(cleaned);
   };
 
   return (
     <div className="space-y-5">
-      <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 dark:border-slate-800">
+      <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 dark:border-border">
         <video
           ref={videoRef}
           playsInline
@@ -111,7 +145,7 @@ export function BarcodeScanner({
           className={`h-full w-full object-cover ${scanning ? 'block' : 'hidden'}`}
         />
         {scanning && (
-          <div className="pointer-events-none absolute inset-6 rounded-xl border border-emerald-400/50">
+          <div className="pointer-events-none absolute inset-6 rounded-xl border border-[#E07A5F]/60">
             <div className="animate-laser-sweep absolute inset-x-0 h-0.5 bg-gradient-to-r from-transparent via-primary to-transparent shadow-[0_0_12px_hsl(160_84%_39%/0.9)]" />
           </div>
         )}
@@ -156,7 +190,10 @@ export function BarcodeScanner({
                 type="text"
                 inputMode="numeric"
                 value={manualCode}
-                onChange={(e) => setManualCode(e.target.value)}
+                onChange={(e) => {
+                  setManualCode(e.target.value);
+                  if (inputError) setInputError(null);
+                }}
                 placeholder={t('scan.barcodePlaceholder')}
                 aria-label={t('scan.barcodePlaceholder')}
                 className="pl-10 font-mono placeholder:font-sans"
@@ -175,6 +212,12 @@ export function BarcodeScanner({
             {isLookingUp ? t('scan.barcodeSearching') : t('scan.barcodeLookupBtn')}
           </Button>
         </form>
+
+        {inputError && (
+          <p role="alert" className="mt-2 text-xs font-medium text-[#C5221F]">
+            {inputError}
+          </p>
+        )}
 
         <VoiceStatusBanner
           listening={voice.listening}

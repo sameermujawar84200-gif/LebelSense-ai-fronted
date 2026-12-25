@@ -1,3 +1,4 @@
+import { ALL_EXTRA_DEMO_PRODUCTS } from '../data/categoryMockProducts';
 import { DEFAULT_DEMO_PRODUCT_ID, MOCK_PRODUCTS } from '../data/mockProducts';
 import { ProductAnalysis } from '../types/ingredient';
 
@@ -7,7 +8,7 @@ export function getDemoProducts(): ProductAnalysis[] {
 
 export function getProductById(id: string | undefined): ProductAnalysis | undefined {
   if (!id) return MOCK_PRODUCTS.find((p) => p.id === DEFAULT_DEMO_PRODUCT_ID);
-  return MOCK_PRODUCTS.find((p) => p.id === id);
+  return [...MOCK_PRODUCTS, ...ALL_EXTRA_DEMO_PRODUCTS].find((p) => p.id === id);
 }
 
 /**

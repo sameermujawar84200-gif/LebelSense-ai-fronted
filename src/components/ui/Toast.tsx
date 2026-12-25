@@ -50,7 +50,7 @@ export function Toast({ message, tone = 'success', onDismiss, inline = false }: 
               type="button"
               onClick={onDismiss}
               aria-label="Dismiss notification"
-              className="rounded-lg p-1 opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-emerald-600"
+              className="rounded-lg p-1 opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

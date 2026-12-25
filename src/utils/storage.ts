@@ -33,6 +33,15 @@ const VALID_GOALS: ReadonlySet<string> = new Set([
   'gym',
 ]);
 
+const VALID_SKIN_TYPES: ReadonlySet<string> = new Set([
+  'normal',
+  'oily',
+  'dry',
+  'sensitive',
+  'combination',
+  'acneProne',
+]);
+
 export function loadTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   const stored = window.localStorage.getItem(STORAGE_KEYS.theme);
@@ -64,6 +73,13 @@ export function loadProfile(): UserProfilePreferences {
         Array.isArray(parsed.familyMembers) && parsed.familyMembers.length > 0
           ? parsed.familyMembers
           : DEFAULT_PROFILE.familyMembers,
+      skinType:
+        typeof parsed.skinType === 'string' && VALID_SKIN_TYPES.has(parsed.skinType)
+          ? parsed.skinType
+          : 'normal',
+      cosmeticAllergies: Array.isArray(parsed.cosmeticAllergies)
+        ? parsed.cosmeticAllergies
+        : [],
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : DEFAULT_PROFILE.updatedAt,
     };
   } catch {

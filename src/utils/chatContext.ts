@@ -21,6 +21,7 @@ export interface StructuredProductSummary {
   name: string;
   brand: string;
   category: string;
+  productCategory?: 'food' | 'cosmetics' | 'supplements';
   quantity?: string;
   servingSize: string;
   healthScore: number;
@@ -30,6 +31,21 @@ export interface StructuredProductSummary {
   isJainFriendly: boolean;
   allergensPresent: string[];
   summary: string;
+  cosmeticFlags?: {
+    hasParabens: boolean;
+    hasSulfates: boolean;
+    hasFragrance: boolean;
+    commonAllergens: string[];
+    skinTypeWarnings: string[];
+    allergyConflicts: string[];
+  };
+  supplementFacts?: {
+    servingSize?: string;
+    caffeineMgPerServing?: number | null;
+    addedSugarGPerServing?: number | null;
+    sweetenersDetected: string[];
+    disclaimer: string;
+  };
   ingredients: Array<{
     name: string;
     insNumber?: string;
@@ -58,14 +74,17 @@ export interface StructuredProductSummary {
 
 export interface StructuredChatContext {
   pageType: 'result' | 'compare' | 'general';
+  productCategory?: 'food' | 'cosmetics' | 'supplements';
   userProfile: {
     allergies: string[];
     diets: string[];
     healthGoal: string;
+    skinType?: string;
+    cosmeticAllergies?: string[];
   };
   currentProduct?: StructuredProductSummary;
   comparedProducts?: StructuredProductSummary[];
-  recentScans?: Array<{ id: string; name: string; brand: string; healthScore: number }>;
+  recentScans?: Array<{ id: string; name: string; brand: string; healthScore: number; productCategory?: string }>;
 }
 
 const CHAT_STORAGE_KEY = 'labelsense_assistant_chats_v1';
@@ -77,11 +96,13 @@ function toCompactProduct(
   scoreOverride?: ExplainableScoreResult | null,
   alerts?: AllergenAlertItem[]
 ): StructuredProductSummary {
+  const cat = product.productCategory ?? 'food';
   return {
     id: product.id,
     name: product.name,
     brand: product.brand,
     category: product.category,
+    productCategory: cat,
     quantity: product.quantity,
     servingSize: product.servingSize,
     healthScore: scoreOverride?.score ?? product.healthScore,
@@ -91,6 +112,27 @@ function toCompactProduct(
     isJainFriendly: product.isJainFriendly,
     allergensPresent: product.allergensPresent,
     summary: product.summary,
+    cosmeticFlags: product.cosmeticFlags
+      ? {
+          hasParabens: product.cosmeticFlags.hasParabens,
+          hasSulfates: product.cosmeticFlags.hasSulfates,
+          hasFragrance: product.cosmeticFlags.hasFragrance,
+          commonAllergens: product.cosmeticFlags.commonAllergens,
+          skinTypeWarnings: product.cosmeticFlags.skinTypeWarnings.map(
+            (w) => `${w.ingredient} (${w.skinType})`
+          ),
+          allergyConflicts: product.cosmeticFlags.allergyConflicts.map((c) => c.allergy),
+        }
+      : undefined,
+    supplementFacts: product.supplementFacts
+      ? {
+          servingSize: product.supplementFacts.servingSize,
+          caffeineMgPerServing: product.supplementFacts.caffeineMgPerServing,
+          addedSugarGPerServing: product.supplementFacts.addedSugarGPerServing,
+          sweetenersDetected: product.supplementFacts.sweetenersDetected,
+          disclaimer: product.supplementFacts.disclaimer,
+        }
+      : undefined,
     ingredients: product.ingredients.slice(0, 25).map((ing) => ({
       name: ing.name,
       insNumber: ing.insNumber,
@@ -106,7 +148,7 @@ function toCompactProduct(
         insNumber: ing.insNumber,
         reason:
           ing.unverifiedReason ||
-          'Not matched confidently against the FSSAI database; verify on the pack.',
+          'Not matched confidently against the database; marked uncertain (not dangerous).',
       })),
     nutrition: product.nutrition.map((m) => ({
       label: m.label,
@@ -146,12 +188,20 @@ export function buildStructuredChatContext(params: {
   comparedProducts?: ProductAnalysis[];
   history?: ProductAnalysis[];
 }): StructuredChatContext {
+  const activeCategory =
+    params.product?.productCategory ??
+    params.comparedProducts?.[0]?.productCategory ??
+    'food';
+
   const ctx: StructuredChatContext = {
     pageType: params.pageType,
+    productCategory: activeCategory,
     userProfile: {
       allergies: params.profile.allergies,
       diets: params.profile.diets,
       healthGoal: params.profile.healthGoal || 'balanced',
+      skinType: params.profile.skinType || 'normal',
+      cosmeticAllergies: params.profile.cosmeticAllergies || [],
     },
   };
 
@@ -165,6 +215,7 @@ export function buildStructuredChatContext(params: {
       name: p.name,
       brand: p.brand,
       healthScore: p.healthScore,
+      productCategory: p.productCategory ?? 'food',
     }));
   }
 

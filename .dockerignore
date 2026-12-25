@@ -1,0 +1,17 @@
+node_modules
+dist
+dev-dist
+data
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+.git
+.playwright-cli
+.aistudio
+*.log
