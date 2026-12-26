@@ -8,7 +8,6 @@ import {
   LogIn,
   Plus,
   RefreshCw,
-  ScanLine,
   Search,
   Shield,
   ShieldAlert,
@@ -21,6 +20,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { AdminAnalyticsOverview } from '../components/AdminAnalyticsOverview';
 import { Badge, Button, Card, Input } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -491,7 +491,7 @@ export function AdminDashboardPage() {
   }
 
   return (
-    <section className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+    <section className="mx-auto w-full max-w-[1280px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 text-sm font-semibold text-primary">
@@ -527,7 +527,7 @@ export function AdminDashboardPage() {
       {/* Tabs */}
       <div
         role="tablist"
-        className="flex flex-wrap gap-2 rounded-[16px] border border-border bg-card/70 p-1.5"
+        className="grid w-full grid-cols-3 gap-1 rounded-[16px] border border-border bg-card p-1.5 sm:inline-flex sm:w-auto sm:gap-1.5"
       >
         {(
           [
@@ -545,14 +545,14 @@ export function AdminDashboardPage() {
               aria-selected={active}
               data-testid={`admin-tab-${key}`}
               onClick={() => setTab(key)}
-              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[12px] px-4 text-sm font-semibold transition-colors ${
+              className={`inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[12px] px-2.5 text-xs font-semibold transition-all duration-150 sm:gap-2 sm:px-4 sm:text-sm ${
                 active
                   ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
               }`}
             >
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              <span>{label}</span>
+              <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+              <span className="truncate">{label}</span>
             </button>
           );
         })}
@@ -569,115 +569,11 @@ export function AdminDashboardPage() {
 
       {/* TAB: OVERVIEW */}
       {tab === 'overview' && (
-        <div className="space-y-6" data-testid="admin-overview-panel">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card className="p-5">
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-sm font-medium">{t('suite.admin.statUsers', 'Total users')}</span>
-                <Users className="h-4 w-4 text-primary" aria-hidden="true" />
-              </div>
-              <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-foreground">
-                {overview?.usersCount ?? 0}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('suite.admin.statAdmins', {
-                  count: overview?.adminsCount ?? 0,
-                  defaultValue: `${overview?.adminsCount ?? 0} admin(s)`,
-                })}
-              </p>
-            </Card>
-
-            <Card className="p-5">
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-sm font-medium">{t('suite.admin.statScans', 'Total scans')}</span>
-                <ScanLine className="h-4 w-4 text-primary" aria-hidden="true" />
-              </div>
-              <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-foreground">
-                {overview?.totalScans ?? 0}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('suite.admin.statFavorites', {
-                  count: overview?.favoritesCount ?? 0,
-                  defaultValue: `${overview?.favoritesCount ?? 0} saved to shelf`,
-                })}
-              </p>
-            </Card>
-
-            <Card className="p-5">
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-sm font-medium">
-                  {t('suite.admin.statIngredients', 'Ingredients')}
-                </span>
-                <Database className="h-4 w-4 text-primary" aria-hidden="true" />
-              </div>
-              <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-foreground">
-                {overview?.ingredients.all ?? 0}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('suite.admin.statVerifiedRatio', {
-                  verified: overview?.ingredients.verified ?? 0,
-                  unverified: overview?.ingredients.unverified ?? 0,
-                  defaultValue: `${overview?.ingredients.verified ?? 0} verified · ${overview?.ingredients.unverified ?? 0} draft`,
-                })}
-              </p>
-            </Card>
-
-            <Card className="p-5">
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-sm font-medium">
-                  {t('suite.admin.statClaimChecks', 'Claim checks')}
-                </span>
-                <CheckCircle2 className="h-4 w-4 text-primary" aria-hidden="true" />
-              </div>
-              <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-foreground">
-                {overview?.claimChecksCount ?? 0}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">Food · Cosmetics · Supplements</p>
-            </Card>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card className="space-y-4 p-5">
-              <h2 className="font-display text-lg font-bold text-foreground">
-                {t('suite.admin.ingredientsByCategory', 'Ingredients by category')}
-              </h2>
-              <div className="space-y-3">
-                {(
-                  [
-                    ['Food', overview?.ingredients.food ?? 0],
-                    ['Cosmetics', overview?.ingredients.cosmetics ?? 0],
-                    ['Supplements', overview?.ingredients.supplements ?? 0],
-                  ] as const
-                ).map(([label, count]) => (
-                  <div key={label} className="flex items-center justify-between text-sm">
-                    <span className="font-medium text-foreground">{label}</span>
-                    <span className="font-mono font-bold tabular-nums text-foreground">{count}</span>
-                  </div>
-                ))}
-              </div>
-            </Card>
-
-            <Card className="space-y-4 p-5">
-              <h2 className="font-display text-lg font-bold text-foreground">
-                {t('suite.admin.scansByCategory', 'Scans by category')}
-              </h2>
-              <div className="space-y-3">
-                {(
-                  [
-                    ['Food', overview?.scansByCategory.food ?? 0],
-                    ['Cosmetics', overview?.scansByCategory.cosmetics ?? 0],
-                    ['Supplements', overview?.scansByCategory.supplements ?? 0],
-                  ] as const
-                ).map(([label, count]) => (
-                  <div key={label} className="flex items-center justify-between text-sm">
-                    <span className="font-medium text-foreground">{label}</span>
-                    <span className="font-mono font-bold tabular-nums text-foreground">{count}</span>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          </div>
-        </div>
+        <AdminAnalyticsOverview
+          overview={overview}
+          loading={loadingData}
+          onNavigateTab={(nextTab) => setTab(nextTab)}
+        />
       )}
 
       {/* TAB: INGREDIENTS */}

@@ -59,6 +59,28 @@ export interface AdminIngredientListResponse {
   counts: { all: number; food: number; cosmetics: number; supplements: number };
 }
 
+export interface AdminScanActivityPoint {
+  date: string;
+  label: string;
+  food: number;
+  cosmetics: number;
+  supplements: number;
+  total: number;
+}
+
+export interface AdminRecentScanRow {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  productName: string;
+  brand: string;
+  category: ProductCategory;
+  healthScore: number;
+  status: 'verified' | 'flagged';
+  scannedAt: string;
+}
+
 export interface AdminOverviewData {
   usersCount: number;
   adminsCount: number;
@@ -74,6 +96,18 @@ export interface AdminOverviewData {
     verified: number;
     unverified: number;
   };
+  weeklyGrowth?: {
+    usersThisWeek: number;
+    usersPrevWeek: number;
+    scansThisWeek: number;
+    scansPrevWeek: number;
+    claimChecksThisWeek: number;
+    claimChecksPrevWeek: number;
+  };
+  scanActivity?: AdminScanActivityPoint[];
+  usersActivity?: number[];
+  claimChecksActivity?: number[];
+  recentScans?: AdminRecentScanRow[];
 }
 
 export interface AdminUserRow {

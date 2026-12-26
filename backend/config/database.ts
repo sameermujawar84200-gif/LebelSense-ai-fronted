@@ -163,6 +163,36 @@ export interface LabelSenseSqliteDb {
       verified: number;
       unverified: number;
     };
+    weeklyGrowth: {
+      usersThisWeek: number;
+      usersPrevWeek: number;
+      scansThisWeek: number;
+      scansPrevWeek: number;
+      claimChecksThisWeek: number;
+      claimChecksPrevWeek: number;
+    };
+    scanActivity: Array<{
+      date: string;
+      label: string;
+      food: number;
+      cosmetics: number;
+      supplements: number;
+      total: number;
+    }>;
+    usersActivity: number[];
+    claimChecksActivity: number[];
+    recentScans: Array<{
+      id: string;
+      userId: string;
+      userName: string;
+      userEmail: string;
+      productName: string;
+      brand: string;
+      category: 'food' | 'cosmetics' | 'supplements';
+      healthScore: number;
+      status: 'verified' | 'flagged';
+      scannedAt: string;
+    }>;
   };
 
   // User-scoped claim checks
@@ -1211,6 +1241,118 @@ export function initSqliteDb(customPath?: string): LabelSenseSqliteDb {
       );
       const all = food + cosmetics + supplements;
 
+      const now = Date.now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      const startOfTodayUtc = Date.UTC(
+        new Date(now).getUTCFullYear(),
+        new Date(now).getUTCMonth(),
+        new Date(now).getUTCDate()
+      );
+      const dayKeys: string[] = [];
+      const dayLabels: string[] = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(startOfTodayUtc - i * dayMs);
+        dayKeys.push(d.toISOString().slice(0, 10));
+        dayLabels.push(d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }));
+      }
+      const thisWeekStartIso = new Date(startOfTodayUtc - 6 * dayMs).toISOString();
+      const prevWeekStartIso = new Date(startOfTodayUtc - 13 * dayMs).toISOString();
+
+      const countInRange = (table: 'users' | 'scans' | 'claim_checks', col: string, fromIso: string, toIso?: string) => {
+        if (toIso) {
+          return Number(
+            db
+              .prepare(`SELECT COUNT(*) AS cnt FROM ${table} WHERE ${col} >= ? AND ${col} < ?`)
+              .get(fromIso, toIso)?.cnt ?? 0
+          );
+        }
+        return Number(
+          db.prepare(`SELECT COUNT(*) AS cnt FROM ${table} WHERE ${col} >= ?`).get(fromIso)?.cnt ?? 0
+        );
+      };
+
+      const weeklyGrowth = {
+        usersThisWeek: countInRange('users', 'created_at', thisWeekStartIso),
+        usersPrevWeek: countInRange('users', 'created_at', prevWeekStartIso, thisWeekStartIso),
+        scansThisWeek: countInRange('scans', 'scanned_at', thisWeekStartIso),
+        scansPrevWeek: countInRange('scans', 'scanned_at', prevWeekStartIso, thisWeekStartIso),
+        claimChecksThisWeek: countInRange('claim_checks', 'created_at', thisWeekStartIso),
+        claimChecksPrevWeek: countInRange('claim_checks', 'created_at', prevWeekStartIso, thisWeekStartIso),
+      };
+
+      const scanDayRows = db
+        .prepare(`
+          SELECT substr(scanned_at, 1, 10) AS day_key, product_category, COUNT(*) AS cnt
+          FROM scans
+          WHERE scanned_at >= ?
+          GROUP BY day_key, product_category
+        `)
+        .all(thisWeekStartIso);
+
+      const scanActivityMap = new Map(
+        dayKeys.map((date, idx) => [
+          date,
+          { date, label: dayLabels[idx], food: 0, cosmetics: 0, supplements: 0, total: 0 },
+        ])
+      );
+      for (const row of scanDayRows) {
+        const bucket = scanActivityMap.get(String(row.day_key));
+        if (!bucket) continue;
+        const cnt = Number(row.cnt ?? 0);
+        const cat = String(row.product_category);
+        if (cat === 'food') bucket.food += cnt;
+        else if (cat === 'cosmetics') bucket.cosmetics += cnt;
+        else if (cat === 'supplements') bucket.supplements += cnt;
+        bucket.total = bucket.food + bucket.cosmetics + bucket.supplements;
+      }
+
+      const buildDailySeries = (table: 'users' | 'claim_checks', col: string) => {
+        const rows = db
+          .prepare(`SELECT substr(${col}, 1, 10) AS day_key, COUNT(*) AS cnt FROM ${table} WHERE ${col} >= ? GROUP BY day_key`)
+          .all(thisWeekStartIso);
+        const counts = new Map<string, number>();
+        for (const r of rows) counts.set(String(r.day_key), Number(r.cnt ?? 0));
+        return dayKeys.map((k) => counts.get(k) ?? 0);
+      };
+
+      const recentScanRows = db
+        .prepare(`
+          SELECT
+            s.id,
+            s.user_id,
+            s.name,
+            s.brand,
+            s.product_category,
+            s.health_score,
+            s.scanned_at,
+            u.name AS user_name,
+            u.email AS user_email
+          FROM scans s
+          LEFT JOIN users u ON u.id = s.user_id
+          ORDER BY s.scanned_at DESC
+          LIMIT 25
+        `)
+        .all();
+
+      const recentScans = recentScanRows.map((row) => {
+        const score = Number.isFinite(Number(row.health_score)) ? Math.round(Number(row.health_score)) : 0;
+        const rawCat = String(row.product_category || 'food');
+        const category: 'food' | 'cosmetics' | 'supplements' =
+          rawCat === 'cosmetics' || rawCat === 'supplements' ? rawCat : 'food';
+        return {
+          id: String(row.id),
+          userId: String(row.user_id || ''),
+          userName: String(row.user_name || 'Guest User'),
+          userEmail: String(row.user_email || ''),
+          productName: String(row.name || 'Unnamed Product'),
+          brand: String(row.brand || ''),
+          category,
+          healthScore: score,
+          status: (score >= 60 ? 'verified' : 'flagged') as 'verified' | 'flagged',
+          scannedAt: String(row.scanned_at || ''),
+        };
+      });
+
       return {
         usersCount,
         adminsCount,
@@ -1226,6 +1368,11 @@ export function initSqliteDb(customPath?: string): LabelSenseSqliteDb {
           verified,
           unverified: Math.max(0, all - verified),
         },
+        weeklyGrowth,
+        scanActivity: dayKeys.map((k) => scanActivityMap.get(k)!),
+        usersActivity: buildDailySeries('users', 'created_at'),
+        claimChecksActivity: buildDailySeries('claim_checks', 'created_at'),
+        recentScans,
       };
     },
 
