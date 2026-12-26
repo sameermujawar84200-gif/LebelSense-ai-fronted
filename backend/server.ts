@@ -9,19 +9,18 @@ import { normalizeEmail } from './config/auth.ts';
 import { initSqliteDb } from './config/database.ts';
 import { createAdminController } from './controllers/adminController.ts';
 import { createAuthController } from './controllers/authController.ts';
-import type { FssaiEntry } from './controllers/ingredientController.ts';
+import { loadFssaiAdditives } from './data/fssaiAdditives.ts';
 import { createScanController } from './controllers/scanController.ts';
 import { createAuthMiddleware } from './middleware/authMiddleware.ts';
 import { createAdminRoutes } from './routes/adminRoutes.ts';
-import { createAiRoutes } from './routes/aiRoutes.ts';
+import { createAnalysisRoutes } from './routes/analysisRoutes.ts';
 import { createAuthRoutes } from './routes/authRoutes.ts';
 import { createScanRoutes } from './routes/scanRoutes.ts';
-import { getGeminiClient } from './services/geminiClient.ts';
+import { getGeminiClient } from './services/geminiAnalyzer.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT_DIR = process.cwd();
-const FSSAI_DATA_PATH = path.resolve(ROOT_DIR, 'frontend/src/data/fssai.json');
-const fssaiData: FssaiEntry[] = JSON.parse(fs.readFileSync(FSSAI_DATA_PATH, 'utf8'));
+const fssaiData = loadFssaiAdditives();
 
 async function startServer() {
   const app = express();
@@ -86,7 +85,7 @@ async function startServer() {
   app.use('/api', createAuthRoutes(authController, requireAuth));
   app.use('/api', createScanRoutes(scanController, requireAuth));
   app.use('/api/admin', createAdminRoutes(adminController, requireAuth, requireAdmin));
-  app.use(createAiRoutes(fssaiData));
+  app.use(createAnalysisRoutes(fssaiData));
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(ROOT_DIR, 'dist');

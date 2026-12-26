@@ -14,15 +14,10 @@ import {
   noteModelFailure,
   plainLanguageLabel,
   shouldFallbackModel,
-} from '../services/geminiClient.ts';
+} from '../services/geminiAnalyzer.ts';
+import type { FssaiEntry } from '../data/fssaiAdditives.ts';
 
-export interface FssaiEntry {
-  name: string;
-  insNumber: string;
-  category: string;
-  safetyLevel: 'safe' | 'caution' | 'harmful';
-  note: string;
-}
+export type { FssaiEntry };
 
 const CURATED_SAMPLE_BARCODES: Record<
   string,

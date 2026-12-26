@@ -3,7 +3,6 @@ import {
   Bookmark,
   BookOpen,
   GitCompare,
-  Globe,
   HeartPulse,
   History,
   Home,
@@ -29,8 +28,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { setAppLanguage } from '../i18n';
-import { SupportedLanguage, ThemeMode } from '../types/ingredient';
+import { ThemeMode } from '../types/ingredient';
+import { LanguageSelector } from './LanguageSelector';
 import {
   Sheet,
   SheetContent,
@@ -47,12 +46,11 @@ interface NavbarProps {
 }
 
 export function Navbar({ theme, onToggleTheme }: NavbarProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isAuthenticated, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
-  const currentLang = (i18n.language?.slice(0, 2) || 'en') as SupportedLanguage;
 
   const menuGroups = [
     {
@@ -282,23 +280,7 @@ export function Navbar({ theme, onToggleTheme }: NavbarProps) {
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <VoiceCommandNavButton />
 
-          <div className="relative flex items-center">
-            <Globe
-              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <select
-              aria-label={t('nav.languageLabel')}
-              value={currentLang}
-              onChange={(e) => setAppLanguage(e.target.value as SupportedLanguage)}
-              className="h-9 cursor-pointer appearance-none rounded-full border border-border bg-card pl-7 pr-5 text-xs font-semibold text-foreground transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-ring sm:pl-8 sm:pr-6"
-            >
-              <option value="en">EN</option>
-              <option value="hi">हिं</option>
-              <option value="mr">मरा</option>
-            </select>
-          </div>
+          <LanguageSelector />
 
           <button
             type="button"

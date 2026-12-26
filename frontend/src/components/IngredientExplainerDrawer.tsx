@@ -14,7 +14,7 @@ import {
   SupportedLanguage,
 } from '../types/ingredient';
 import { ErrorBanner } from './ErrorBanner';
-import { IngredientBadge } from './IngredientBadge';
+import { TrafficLightBadge } from './TrafficLightBadge';
 import { Button, Input, Skeleton } from './ui';
 import { VoiceMicButton, VoiceStatusBanner } from './VoiceMicControl';
 
@@ -166,7 +166,7 @@ export function IngredientExplainerDrawer({
                   <h2 id="explainer-title" className="font-display text-lg font-bold text-foreground">
                     {ingredient.name}
                   </h2>
-                  <IngredientBadge level={ingredient.safetyLevel} />
+                  <TrafficLightBadge level={ingredient.safetyLevel} />
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {ingredient.insNumber ? `${ingredient.insNumber} · ` : ''}

@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { SafetyLevel } from '../types/ingredient';
 import { Badge } from './ui';
 
-interface IngredientBadgeProps {
+interface TrafficLightBadgeProps {
   level: SafetyLevel;
 }
 
-export function IngredientBadge({ level }: IngredientBadgeProps) {
+export function TrafficLightBadge({ level }: TrafficLightBadgeProps) {
   const { t } = useTranslation();
 
   if (level === 'safe') {

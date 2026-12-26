@@ -36,7 +36,7 @@ import {
   YAxis,
 } from 'recharts';
 import { CategoryFilterValue, CategoryTabs } from '../components/CategoryTabs';
-import { IngredientBadge } from '../components/IngredientBadge';
+import { TrafficLightBadge } from '../components/TrafficLightBadge';
 import { ProductImage } from '../components/ProductImage';
 import { Badge, Card, CountUpNumber, Input, Select } from '../components/ui';
 import fssaiData from '../data/fssai.json';
@@ -1078,7 +1078,7 @@ export function DashboardPage({ history, profile }: DashboardPageProps) {
                     {item.category}
                   </td>
                   <td className="px-4 py-3.5 align-top">
-                    <IngredientBadge level={item.safetyLevel} />
+                    <TrafficLightBadge level={item.safetyLevel} />
                   </td>
                   <td className="px-4 py-3.5 align-top text-xs leading-relaxed text-muted-foreground">
                     <p className="text-foreground/90">{item.note}</p>

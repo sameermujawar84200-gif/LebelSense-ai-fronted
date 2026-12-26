@@ -3,19 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { AllergenAlertItem, ProductAnalysis } from '../types/ingredient';
 
-interface AllergenBannerProps {
+interface AllergenAlertCardProps {
   alerts: AllergenAlertItem[];
   allergenVerification?: ProductAnalysis['allergenVerification'];
 }
 
-export function AllergenBanner({ alerts, allergenVerification }: AllergenBannerProps) {
+export function AllergenAlertCard({ alerts, allergenVerification }: AllergenAlertCardProps) {
   const { t } = useTranslation();
   const isInsufficient = allergenVerification?.status === 'insufficient';
   const mayContainMentions = allergenVerification?.mayContainMentions || [];
 
   return (
     <div className="space-y-3">
-      {/* Separate Red Section for Confirmed Personal Allergen / Diet Warnings */}
       {alerts.length > 0 && (
         <div
           role="alert"
@@ -65,7 +64,7 @@ export function AllergenBanner({ alerts, allergenVerification }: AllergenBannerP
         </div>
       )}
 
-      {/* Amber Note when Label is Incomplete, Blurry, Estimated, or Says "May Contain" — Never Say Safe */}
+      {/* Show amber advisory when label info is incomplete or says "may contain" — never claim safe. */}
       {isInsufficient && (
         <div
           role="status"
@@ -103,7 +102,6 @@ export function AllergenBanner({ alerts, allergenVerification }: AllergenBannerP
         </div>
       )}
 
-      {/* Green Safe Banner ONLY when there are no alerts AND allergen info is complete & verified */}
       {alerts.length === 0 && !isInsufficient && (
         <div
           role="status"

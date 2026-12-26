@@ -4,38 +4,30 @@ import {
   Bookmark,
   BookmarkCheck,
   Camera,
-  Candy,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Droplets,
-  FlaskConical,
   GitCompare,
   HeartPulse,
   ImageUp,
-  Leaf,
   Lock,
   MessageSquareText,
-  Milk,
   ShieldCheck,
-  ShieldQuestion,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
   Users,
   Utensils,
-  Wheat,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { AllergenBanner } from '../components/AllergenBanner';
+import { AllergenAlertCard } from '../components/AllergenAlertCard';
 import { CameraCapture } from '../components/CameraCapture';
 import { CategoryBadge } from '../components/CategoryTabs';
 import { DetectorsPanel } from '../components/DetectorsPanel';
+import { FssaiLicenseVerifier } from '../components/FssaiLicenseVerifier';
+import { HealthierAlternatives } from '../components/HealthierAlternatives';
 import { HealthScoreGauge } from '../components/HealthScoreGauge';
-import { IngredientBadge } from '../components/IngredientBadge';
+import { IngredientBreakdown } from '../components/IngredientBreakdown';
 import { IngredientExplainerDrawer } from '../components/IngredientExplainerDrawer';
 import { NutritionBars } from '../components/NutritionBars';
 import { PackDatesBlock } from '../components/PackDatesBlock';
@@ -43,6 +35,7 @@ import { ProductImage } from '../components/ProductImage';
 import { ResultActionsBar } from '../components/ResultActionsBar';
 import { ServingPortionSimulator } from '../components/ServingPortionSimulator';
 import { SpokenSummaryCard } from '../components/SpokenSummaryCard';
+import { TrafficLightBadge } from '../components/TrafficLightBadge';
 import { Badge, Button, Card, Input, Modal, Skeleton, Toast } from '../components/ui';
 import { WhyThisScorePanel } from '../components/WhyThisScorePanel';
 import { useAssistantContext } from '../context/AssistantContext';
@@ -64,7 +57,6 @@ import { detectHiddenSugars, detectMisleadingClaims } from '../utils/detectors';
 import {
   computeAnalysisConfidence,
   getHealthierAlternatives,
-  getIngredientReferenceTags,
   loadFeedbackMap,
   logProductAsEaten,
   saveProductFeedback,
@@ -104,32 +96,6 @@ interface ResultPageProps {
 
 const GOAL_MODES: HealthGoalMode[] = ['balanced', 'weightLoss', 'diabetic', 'kids', 'gym'];
 
-function getIngredientCategoryIcon(ing: ProductIngredient) {
-  if (ing.safetyLevel === 'unverified') {
-    return { Icon: ShieldQuestion, tint: 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-300' };
-  }
-  const text = `${ing.name} ${ing.role || ''} ${ing.purpose || ''} ${ing.insNumber || ''}`.toLowerCase();
-  if (/ins\s*\d|preservative|colour|color|emulsifier|stabilizer|acidity|antioxidant|enhancer|thickener|additive|tbhq|msg/.test(text)) {
-    return { Icon: FlaskConical, tint: 'bg-violet-500/12 text-violet-700 dark:text-violet-300' };
-  }
-  if (/milk|whey|casein|butter|cheese|dairy|lactose|cream|curd/.test(text)) {
-    return { Icon: Milk, tint: 'bg-sky-500/12 text-sky-700 dark:text-sky-300' };
-  }
-  if (/sugar|syrup|glucose|fructose|sucrose|honey|jaggery|dextrose|maltodextrin|sweetener|stevia/.test(text)) {
-    return { Icon: Candy, tint: 'bg-rose-500/12 text-rose-700 dark:text-rose-300' };
-  }
-  if (/oil|fat|palm|ghee|margarine|shorten|butterfat|lipid/.test(text)) {
-    return { Icon: Droplets, tint: 'bg-amber-500/12 text-amber-700 dark:text-amber-300' };
-  }
-  if (/wheat|flour|maida|oat|rice|corn|maize|ragi|millet|barley|grain|cereal|atta|noodle/.test(text)) {
-    return { Icon: Wheat, tint: 'bg-orange-500/12 text-orange-700 dark:text-orange-300' };
-  }
-  if (/spice|herb|turmeric|chilli|pepper|ginger|garlic|almond|nut|seed|fruit|veg|leaf|natural|water/.test(text)) {
-    return { Icon: Leaf, tint: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' };
-  }
-  return { Icon: Sparkles, tint: 'bg-teal-500/12 text-teal-700 dark:text-teal-300' };
-}
-
 export function ResultPage({
   profile,
   familyMembers = [],
@@ -160,9 +126,7 @@ export function ResultPage({
   const [cameraRetakeOpen, setCameraRetakeOpen] = useState(false);
   const [photoToast, setPhotoToast] = useState<string | null>(null);
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const [failedAltImgs, setFailedAltImgs] = useState<Record<string, boolean>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const carouselRef = useRef<HTMLDivElement | null>(null);
 
   const product = useMemo(() => {
     if (!baseProduct) return undefined;
@@ -195,7 +159,6 @@ export function ResultPage({
   useEffect(() => {
     setOverrideImageUrl(null);
     setOverrideDates(null);
-    setFailedAltImgs({});
     if (!baseProduct) return;
     // Brief smooth skeleton-to-content reveal when switching products
     let timerId: number | undefined;
@@ -648,7 +611,7 @@ export function ResultPage({
         )}
 
         {/* Allergen & Diet Banner (separate from health score) */}
-        <AllergenBanner alerts={alerts} allergenVerification={allergenVerification} />
+        <AllergenAlertCard alerts={alerts} allergenVerification={allergenVerification} />
 
         {/* Spoken AI Summary with Animated Female Avatar */}
         <SpokenSummaryCard
@@ -799,9 +762,7 @@ export function ResultPage({
                       <span className="mx-1.5" aria-hidden="true">
                         ·
                       </span>
-                      <span className="font-mono tabular-nums">
-                        {t('result.fssaiLicense')} {product.fssaiLicense}
-                      </span>
+                      <FssaiLicenseVerifier licenseNumber={product.fssaiLicense} compact />
                     </>
                   )}
                 </p>
@@ -1421,7 +1382,7 @@ export function ResultPage({
                         {item.name}
                         {item.insNumber ? ` (${item.insNumber})` : ''}
                       </span>
-                      <IngredientBadge level="unverified" />
+                      <TrafficLightBadge level="unverified" />
                     </div>
                     <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                       <span className="font-semibold text-slate-700 dark:text-slate-200">
@@ -1458,257 +1419,28 @@ export function ResultPage({
 
         {/* Ingredients List (Filter Chips + Expandable Cards + AI Explainer) & Nutrition Bars */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <Card className={activeCategory === 'cosmetics' ? 'p-6 lg:col-span-12' : 'p-6 lg:col-span-7'}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="font-display text-lg font-bold text-foreground dark:text-slate-100">
-                    {t('result.ingredientsTitle')}
-                  </h2>
-                  <span
-                    data-testid="ingredients-completeness-counter"
-                    className="rounded-md border border-safe/25 bg-safe-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-safe-foreground tabular-nums"
-                  >
-                    {t('smartScan.batchProgress', {
-                      analyzed: product.ingredientStats?.analyzed ?? product.ingredients.length,
-                      total: product.ingredientStats?.total ?? product.ingredients.length,
-                    })}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  {t('result.tapIngredientHint')}
-                </p>
-              </div>
-
-              {/* Interactive Safety Filter Tabs */}
-              <div
-                role="tablist"
-                aria-label="Filter ingredients by safety"
-                className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-900"
-              >
-                {(
-                  [
-                    { key: 'all', label: t('result.filterAllChip'), count: product.ingredients.length },
-                    { key: 'safe', label: t('result.safetyCounts.safe'), count: breakdown.safe },
-                    { key: 'caution', label: t('result.safetyCounts.caution'), count: breakdown.caution },
-                    { key: 'harmful', label: t('result.safetyCounts.harmful'), count: breakdown.harmful },
-                    ...(breakdown.unverified > 0
-                      ? [
-                          {
-                            key: 'unverified' as const,
-                            label: t('categories.uncertain', 'Uncertain'),
-                            count: breakdown.unverified,
-                          },
-                        ]
-                      : []),
-                  ] as const
-                ).map((chip) => (
-                  <button
-                    key={chip.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={safetyFilter === chip.key}
-                    onClick={() => setSafetyFilter(chip.key)}
-                    className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors ${
-                      safetyFilter === chip.key
-                        ? 'bg-card text-foreground shadow-[var(--shadow-soft-sm)]'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {chip.label} ({chip.count})
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Color-Coded Ingredient Timeline (click segment to jump & expand) */}
-            {product.ingredients.length > 0 && (
-              <div className="mt-5 rounded-2xl border border-border bg-muted/40 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-foreground">
-                    {t('elevation.timelineTitle', 'Ingredient order & safety timeline')}
-                  </p>
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    1st → {product.ingredients.length}th
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {t(
-                    'elevation.timelineDesc',
-                    'First listed ingredients make up the largest share of the pack. Tap any segment to jump to it.'
-                  )}
-                </p>
-                <div
-                  className="mt-3 flex h-5 w-full gap-1 overflow-hidden rounded-full bg-card p-1 ring-1 ring-border"
-                  role="group"
-                  aria-label={t('elevation.timelineTitle', 'Ingredient order & safety timeline')}
-                >
-                  {product.ingredients.map((ing, idx) => {
-                    const segClass =
-                      ing.safetyLevel === 'harmful'
-                        ? 'bg-harmful hover:brightness-110'
-                        : ing.safetyLevel === 'caution'
-                          ? 'bg-caution hover:brightness-110'
-                          : ing.safetyLevel === 'unverified'
-                            ? 'bg-unverified hover:brightness-110'
-                            : 'bg-safe hover:brightness-110';
-                    const titleText = `${idx + 1}. ${ing.name} (${ing.safetyLevel})`;
-                    return (
-                      <button
-                        key={`tl-${ing.id}`}
-                        type="button"
-                        title={titleText}
-                        aria-label={t('elevation.timelineSegmentLabel', {
-                          index: idx + 1,
-                          name: ing.name,
-                          level: ing.safetyLevel,
-                        })}
-                        onClick={() => {
-                          setSafetyFilter('all');
-                          setExpandedIngredients((prev) => ({ ...prev, [ing.id]: true }));
-                          window.setTimeout(() => {
-                            document
-                              .getElementById(`ing-row-${ing.id}`)
-                              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                          }, 40);
-                        }}
-                        className={`h-full flex-1 cursor-pointer rounded-full transition-transform hover:scale-y-110 focus-visible:outline-2 focus-visible:outline-ring ${segClass}`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <ul className="mt-5 space-y-3">
-              {visibleIngredients.map((ing) => {
-                const isExpanded = Boolean(expandedIngredients[ing.id]);
-                const { Icon: CatIcon, tint: catTint } = getIngredientCategoryIcon(ing);
-                const sourceTags = ing.sourceTag
-                  ? ing.sourceTag.split(/[·,/]+/).map((s) => s.trim()).filter(Boolean)
-                  : getIngredientReferenceTags(ing);
-                return (
-                  <li
-                    key={ing.id}
-                    id={`ing-row-${ing.id}`}
-                    className="overflow-hidden rounded-xl border border-slate-200/85 bg-muted/50 transition-colors dark:border-border dark:bg-card"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() => toggleExpand(ing.id)}
-                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
-                      >
-                        <ChevronDown
-                          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 ${
-                            isExpanded ? 'rotate-180 text-primary dark:text-emerald-400' : ''
-                          }`}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                        <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${catTint}`}
-                          aria-hidden="true"
-                        >
-                          <CatIcon className="h-4 w-4" strokeWidth={1.9} />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-display text-sm font-bold text-foreground dark:text-slate-100">
-                              {ing.originalName &&
-                              ing.englishName &&
-                              !ing.name.toLowerCase().includes(ing.englishName.toLowerCase())
-                                ? `${ing.originalName} (${ing.englishName})`
-                                : ing.name}
-                            </h3>
-                            {ing.insNumber && (
-                              <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                                ({ing.insNumber})
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {ing.role}
-                            {ing.fssaiMatched ? ` · FSSAI Verified` : ''}
-                            {typeof ing.matchConfidence === 'number'
-                              ? ` · ${ing.matchConfidence}% match`
-                              : ''}
-                          </p>
-                        </div>
-                      </button>
-
-                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                        {sourceTags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="rounded-md border border-slate-200/90 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:border-border dark:bg-secondary dark:text-slate-300"
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                        <IngredientBadge level={ing.safetyLevel} />
-                        <button
-                          type="button"
-                          onClick={() => setSelectedIngredient(ing)}
-                          aria-label={`Explain ${ing.name}`}
-                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-safe-soft hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                          <MessageSquareText className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                          <span>{t('result.askAiBtn')}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <AnimatePresence initial={false}>
-                      {isExpanded && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={{ duration: 0.18 }}
-                          className="space-y-1.5 overflow-hidden border-t border-slate-200/65 bg-white/80 px-4 py-3 dark:border-border/80 dark:bg-secondary/60"
-                        >
-                          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                            {ing.explanation}
-                          </p>
-                          {ing.unverifiedReason && (
-                            <p className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                              <span className="font-semibold">{t('result.reasonLabel', 'Reason')}: </span>
-                              {ing.unverifiedReason}
-                            </p>
-                          )}
-                          {ing.purpose && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              <span className="font-semibold text-slate-700 dark:text-slate-200">
-                                {t('result.purposeLabel', 'Purpose')}:{' '}
-                              </span>
-                              {ing.purpose}
-                            </p>
-                          )}
-                          {(ing.sourceReference || ing.lastReviewed) && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              <span className="font-semibold text-slate-700 dark:text-slate-200">
-                                {t('result.sourceLabel', 'Source')}:{' '}
-                              </span>
-                              {ing.sourceReference || sourceTags.join(' · ')}
-                              {ing.lastReviewed ? ` · Reviewed ${ing.lastReviewed}` : ''}
-                            </p>
-                          )}
-                          {ing.whoShouldAvoid && ing.whoShouldAvoid.length > 0 && (
-                            <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                              <span className="font-semibold">{t('smartScan.whoShouldAvoidLabel')} </span>
-                              {ing.whoShouldAvoid.join(', ')}
-                            </p>
-                          )}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
+          <IngredientBreakdown
+            ingredients={product.ingredients}
+            visibleIngredients={visibleIngredients}
+            analyzedCount={product.ingredientStats?.analyzed ?? product.ingredients.length}
+            totalCount={product.ingredientStats?.total ?? product.ingredients.length}
+            breakdown={breakdown}
+            safetyFilter={safetyFilter}
+            onChangeSafetyFilter={setSafetyFilter}
+            expandedIngredients={expandedIngredients}
+            onToggleExpand={toggleExpand}
+            onSelectFromTimeline={(ingId) => {
+              setSafetyFilter('all');
+              setExpandedIngredients((prev) => ({ ...prev, [ingId]: true }));
+              window.setTimeout(() => {
+                document
+                  .getElementById(`ing-row-${ingId}`)
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 40);
+            }}
+            onAskAi={setSelectedIngredient}
+            className={activeCategory === 'cosmetics' ? 'lg:col-span-12' : 'lg:col-span-7'}
+          />
 
           {activeCategory !== 'cosmetics' && (
             <Card className="p-6 lg:col-span-5">
@@ -1730,113 +1462,10 @@ export function ResultPage({
           )}
         </div>
 
-        {/* Healthier Alternatives Carousel with Product Images */}
-        {alternatives.length > 0 && (
-          <Card className="p-6" data-testid="healthier-alternatives-card">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 className="font-display text-lg font-bold text-foreground">
-                    {t('extras.alternativesTitle')}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    {t('extras.alternativesDesc')}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-label={t('elevation.carouselPrev', 'Previous alternatives')}
-                  onClick={() => carouselRef.current?.scrollBy({ left: -290, behavior: 'smooth' })}
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <ChevronLeft className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={t('elevation.carouselNext', 'Next alternatives')}
-                  onClick={() => carouselRef.current?.scrollBy({ left: 290, behavior: 'smooth' })}
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <ChevronRight className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div
-              ref={carouselRef}
-              className="no-scrollbar mt-5 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2"
-            >
-              {alternatives.map((alt) => {
-                const showImg = Boolean(alt.imageUrl) && !failedAltImgs[alt.id];
-                return (
-                  <div
-                    key={alt.id}
-                    className="flex w-[264px] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-[20px] border border-border bg-muted/35 transition-shadow hover:shadow-[var(--shadow-soft)] sm:w-[280px]"
-                  >
-                    <div>
-                      <div className="relative h-36 w-full overflow-hidden bg-muted">
-                        {showImg ? (
-                          <img
-                            src={alt.imageUrl}
-                            alt={alt.name}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            onError={() =>
-                              setFailedAltImgs((prev) => ({ ...prev, [alt.id]: true }))
-                            }
-                            className="h-full w-full object-cover transition-transform duration-300 hover:scale-[1.03]"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FCEEE3] to-[#F7D7C2]/70 text-primary dark:from-[#3A241C] dark:to-[#2B1D17]">
-                            <Leaf className="h-8 w-8" strokeWidth={1.6} aria-hidden="true" />
-                          </div>
-                        )}
-                        <div className="absolute right-2.5 top-2.5">
-                          <Badge tone="safe" className="shadow-sm tabular-nums">
-                            {alt.score}/100
-                          </Badge>
-                        </div>
-                      </div>
-
-                      <div className="p-4 pb-2">
-                        <h3 className="font-display text-sm font-bold text-foreground">
-                          {alt.name}
-                        </h3>
-                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                          {alt.reason}
-                        </p>
-                      </div>
-                    </div>
-
-                    {alt.linkedProductId && (
-                      <div className="flex items-center gap-2 px-4 pb-4 pt-2">
-                        <Link
-                          to={`/compare?a=${encodeURIComponent(product.id)}`}
-                          className="inline-flex h-8 flex-1 items-center justify-center rounded-lg border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
-                        >
-                          {t('extras.compareAlternativeBtn')}
-                        </Link>
-                        <Link
-                          to={`/result/${encodeURIComponent(alt.linkedProductId)}`}
-                          className="bg-gradient-brand inline-flex h-8 flex-1 items-center justify-center rounded-lg px-2.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-95"
-                        >
-                          {t('extras.viewAlternativeBtn')}
-                        </Link>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        )}
+        <HealthierAlternatives
+          currentProductId={product.id}
+          alternatives={alternatives}
+        />
 
         {/* User Feedback Widget */}
         <Card className="p-6" data-testid="result-feedback-card">

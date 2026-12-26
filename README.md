@@ -23,8 +23,14 @@ LabelSense-AI/
 │   ├── public/                       # PWA icons & demo product images
 │   └── src/
 │       ├── assets/                   # Static images bundled/copied into dist/
-│       ├── components/               # Reusable UI components
+│       ├── components/               # Reusable feature-specific UI components
 │       │   ├── Navbar.tsx
+│       │   ├── LanguageSelector.tsx  # English, Hindi & Marathi switcher
+│       │   ├── FssaiLicenseVerifier.tsx # 14-digit FSSAI license check & FoSCoS link
+│       │   ├── AllergenAlertCard.tsx # Allergy warnings & dietary alerts
+│       │   ├── TrafficLightBadge.tsx # Green/yellow/red safety rating badge
+│       │   ├── IngredientBreakdown.tsx # Detailed INS/additive explanations
+│       │   ├── HealthierAlternatives.tsx # Better food option suggestions
 │       │   ├── CameraCapture.tsx
 │       │   ├── ImageDropzone.tsx
 │       │   ├── BarcodeScanner.tsx
@@ -32,7 +38,6 @@ LabelSense-AI/
 │       │   ├── ServingPortionSimulator.tsx
 │       │   ├── NutritionBars.tsx
 │       │   ├── WhyThisScorePanel.tsx
-│       │   ├── AllergenBanner.tsx
 │       │   ├── ChatAssistant.tsx
 │       │   ├── SpokenSummaryCard.tsx
 │       │   └── ui/                   # Design system primitives
@@ -62,15 +67,18 @@ LabelSense-AI/
 │   ├── config/
 │   │   ├── database.ts               # SQLite schema, 502-item seeding & parameterized queries
 │   │   └── auth.ts                   # Password hashing, session tokens & input validators
+│   ├── data/
+│   │   └── fssaiAdditives.ts         # Indian FSSAI license checks & INS additive rules
 │   ├── middleware/
 │   │   └── authMiddleware.ts         # requireAuth, requireAdmin, rate limiting & validation
 │   ├── services/
+│   │   ├── geminiAnalyzer.ts         # Gemini OCR cleanup, prompt builder & additive context
 │   │   └── geminiClient.ts           # Gemini SDK client, model fallback & error helpers
 │   ├── routes/
 │   │   ├── authRoutes.ts             # /api/auth/* & /api/admin/claim
 │   │   ├── scanRoutes.ts             # /api/scans*, /api/profile, /api/ingredients, /api/claim-checks
 │   │   ├── adminRoutes.ts            # /api/admin/* (backend-checked admin role)
-│   │   └── aiRoutes.ts               # /api/gemini/*, /api/barcode/:code, /api/off/search
+│   │   └── analysisRoutes.ts         # /api/analysis/fssai-check, /api/gemini/*, /api/barcode/:code, /api/off/search
 │   ├── controllers/
 │   │   ├── authController.ts         # Signup, login, logout, session & admin bootstrap
 │   │   ├── scanController.ts         # Per-user scans, profile & claim check handlers
@@ -79,7 +87,8 @@ LabelSense-AI/
 │   ├── types/
 │   │   └── node-sqlite.d.ts
 │   └── tests/
-│       └── database.test.ts          # SQLite isolation, auth & admin RBAC tests
+│       ├── database.test.ts          # SQLite isolation, auth & admin RBAC tests
+│       └── fssaiAndAnalyzer.test.ts  # FSSAI & Gemini analyzer unit tests
 ├── server.ts                         # Root entry point forwarding to backend/server.ts
 ├── vite.config.ts                    # Vite configured with root: 'frontend', outDir: '../dist'
 ├── tsconfig.json                     # TypeScript config covering frontend/ and backend/
